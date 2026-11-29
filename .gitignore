@@ -10,3 +10,5 @@ hope_caravan_app/.dart_tool/
 hope_caravan_app/build/
 hope_caravan_app/.flutter-plugins
 hope_caravan_app/.flutter-plugins-dependencies
+*.apk
+*.aab
