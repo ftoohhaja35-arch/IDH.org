@@ -1,0 +1,19 @@
+include: package:flutter_lints/flutter.yaml
+
+linter:
+  rules:
+    avoid_print: true
+
+analyzer:
+  errors:
+    todo: ignore
+    # Flutter 3.50 marks package:flutter/material.dart deprecated in favour of
+    # package:material_ui, but `flutter create` still emits the material import
+    # and that replacement is not part of the app template yet.
+    deprecated_member_use: ignore
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
+    - linux/**
