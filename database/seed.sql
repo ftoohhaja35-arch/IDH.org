@@ -1,33 +1,33 @@
 -- HOPE Caravan System V1.0 — Supabase / PostgreSQL seed
--- Demo password for every account: Hope@2026
--- password_hash = sha256(password_salt || '|' || password)
+-- Each seeded account has its own password hash (sha256 of salt || '|' || password).
+-- Plaintext passwords are not stored in this file. An admin can reset them in the app.
 -- Run after database/schema.sql, in the SQL editor (the postgres role bypasses RLS).
 BEGIN;
 
 INSERT INTO users (id, full_name, full_name_en, role, site, username, password_hash, password_salt, active) VALUES
-  ('user-admin', 'مدير النظام', 'System Admin', 'Admin', 'All', 'admin', '8d7bb7be6e5d42b217436dae759d0552c17594cd6ebf3099515fbce63669a61e', 'hcs-admin', TRUE),
-  ('user-viewer', 'عرض الممول', 'Donor Viewer', 'Viewer', 'All', 'viewer', 'f07e2c5dcf954f035d5993331b29073b924e5e3f16c3d3e49f2c6a49543a8a2b', 'hcs-viewer', TRUE),
-  ('user-director', 'د. المدير الطبي العام', 'General Medical Director', 'MedicalDirector', 'All', 'director', '814a6acf5b33b7919db2f0dbc2db9ebc5598085f2bf7dfd1f1354c447ec576e6', 'hcs-director', TRUE),
-  ('user-doctor-twl', 'د. سارة عثمان', 'Dr. Sara Osman', 'Doctor', 'Tawila', 'doctor.twl', '60e9eb0a5db7e645e632f18da23ad74caf1c63a321f72e3f11a215d140d31880', 'hcs-doctor.twl', TRUE),
-  ('user-nurse-twl', 'مريم آدم', 'Mariam Adam', 'Nurse', 'Tawila', 'nurse.twl', 'e73223a530be0280c63a65852615e2b37d75e3b9463bc367548ee21a165d1297', 'hcs-nurse.twl', TRUE),
-  ('user-pharmacy-twl', 'يوسف إبراهيم', 'Yousif Ibrahim', 'Pharmacist', 'Tawila', 'pharmacy.twl', '05ab9c242231208613952293c4a2d09c215ee2158df0a69eeff1a79ae46591f2', 'hcs-pharmacy.twl', TRUE),
-  ('user-lab-twl', 'خديجة علي', 'Khadija Ali', 'Lab', 'Tawila', 'lab.twl', '35e090f074280d32f1229a82177ba8d2ae049298dc27d82990277c8218ce77c7', 'hcs-lab.twl', TRUE),
-  ('user-doctor-fsr', 'د. موسى عبد الله', 'Dr. Musa Abdalla', 'Doctor', 'El Fasher', 'doctor.fsr', '27fda81102a06af02e8a1c44e71ec01e86e9d59692c78603611799c912e0cb57', 'hcs-doctor.fsr', TRUE),
-  ('user-nurse-fsr', 'حواء إسحاق', 'Hawwa Ishag', 'Nurse', 'El Fasher', 'nurse.fsr', '42ac577fc7951bf14d0ccf3d8654895309d05b22213d9b37f1623c10eebbbf8a', 'hcs-nurse.fsr', TRUE),
-  ('user-pharmacy-fsr', 'آدم سليمان', 'Adam Suleiman', 'Pharmacist', 'El Fasher', 'pharmacy.fsr', 'fb8c7a1d8736505c5e37384900c201c1777152ba396aaf0726002fafc66efcb1', 'hcs-pharmacy.fsr', TRUE),
-  ('user-lab-fsr', 'فاطمة عمر', 'Fatima Omar', 'Lab', 'El Fasher', 'lab.fsr', '99e5ffb2f9df4a7821b50918039cc1a16171f6aad3d955651efb0fcc1b911a38', 'hcs-lab.fsr', TRUE),
-  ('user-doctor-gen', 'د. إبراهيم هارون', 'Dr. Ibrahim Haroun', 'Doctor', 'El Geneina', 'doctor.gen', '890eebfa3767ab00756f654d1ac9f31ab846cdeeb948ecb0ff97f833d1a08efe', 'hcs-doctor.gen', TRUE),
-  ('user-nurse-gen', 'آمنة أبكر', 'Amna Abakar', 'Nurse', 'El Geneina', 'nurse.gen', '7acd8ea1c47aec97c93746ec1746f91ddc96191cd52eade9f13adc30d53ffb43', 'hcs-nurse.gen', TRUE),
-  ('user-pharmacy-gen', 'إسحاق موسى', 'Ishag Musa', 'Pharmacist', 'El Geneina', 'pharmacy.gen', 'd884d5406cc79cad2d07b95b14596ba642fab82fd15a0d790c3665db97dda065', 'hcs-pharmacy.gen', TRUE),
-  ('user-lab-gen', 'زينب يوسف', 'Zeinab Yousif', 'Lab', 'El Geneina', 'lab.gen', 'f25fe1391dea80f3d77e63eacbbfb4ff078646625623f1d54eb25846f10d0234', 'hcs-lab.gen', TRUE),
-  ('user-doctor-zal', 'د. فاطنة محمد', 'Dr. Fatna Mohammed', 'Doctor', 'Zalingei', 'doctor.zal', 'c913355419c6fb65cb6c38b8c1c071f5000cf21a0631e0ae54bc9f0966ab5c7f', 'hcs-doctor.zal', TRUE),
-  ('user-nurse-zal', 'حليمة آدم', 'Halima Adam', 'Nurse', 'Zalingei', 'nurse.zal', 'de0b762b4349e6bd5e25893a5f86d0ae3f1bf53432af348c98443a49c29d33a0', 'hcs-nurse.zal', TRUE),
-  ('user-pharmacy-zal', 'عمر جبريل', 'Omar Jibril', 'Pharmacist', 'Zalingei', 'pharmacy.zal', 'ed9a0639d663598ba18e888134e1959aad3bcd85d688b33bf77ea2f8e820a00a', 'hcs-pharmacy.zal', TRUE),
-  ('user-lab-zal', 'مريم علي', 'Mariam Ali', 'Lab', 'Zalingei', 'lab.zal', 'a9096f0b1e7bb14cfa3aab3ed264eccacf786a32f0e3146ab16e183d27e06d8a', 'hcs-lab.zal', TRUE),
-  ('user-doctor-nyl', 'د. عبد الله الشريف', 'Dr. Abdalla El Sharif', 'Doctor', 'Nyala', 'doctor.nyl', '9b7454bfade6c90e4e52898e76debb96466e98d484d71c759bb6a875d53c3c91', 'hcs-doctor.nyl', TRUE),
-  ('user-nurse-nyl', 'سعاد عثمان', 'Suad Osman', 'Nurse', 'Nyala', 'nurse.nyl', 'f48e0dad65db32e1b7d77455c2329a02f48b0967c9a647bb8933a5ac7d9cf404', 'hcs-nurse.nyl', TRUE),
-  ('user-pharmacy-nyl', 'خالد محمد', 'Khalid Mohammed', 'Pharmacist', 'Nyala', 'pharmacy.nyl', '72ee827e090a850a6b87059d5281809ac4cf907304cd2efb4e78a4350bf53432', 'hcs-pharmacy.nyl', TRUE),
-  ('user-lab-nyl', 'نور الهدى حسن', 'Nur Alhuda Hassan', 'Lab', 'Nyala', 'lab.nyl', 'a01472f63314f1e87b78a2644c9609e43baba960de404c9858f8f9fa42c2f8a2', 'hcs-lab.nyl', TRUE);
+  ('user-admin', 'مدير النظام', 'System Admin', 'Admin', 'All', 'admin', 'e8a71289624ae323b176e3d0259901b6d56e25401289cad41d117b6858b67d95', 'hcs-admin', TRUE),
+  ('user-viewer', 'عرض الممول', 'Donor Viewer', 'Viewer', 'All', 'viewer', '269d9d1597f57024e6e96a7e4b37ac18efc62106029aee9b6170771b7b44a5de', 'hcs-viewer', TRUE),
+  ('user-director', 'د. المدير الطبي العام', 'General Medical Director', 'MedicalDirector', 'All', 'director', '35d0d074d096327935375c114b47f71ccf3ed387834dc6d1dc778c63ef7e0a3d', 'hcs-director', TRUE),
+  ('user-doctor-twl', 'د. سارة عثمان', 'Dr. Sara Osman', 'Doctor', 'Tawila', 'doctor.twl', 'cf92da1d64c9e1cb0a6aaf933ce0524b4838be4f98ad853c64aa10f06a32c31d', 'hcs-doctor.twl', TRUE),
+  ('user-nurse-twl', 'مريم آدم', 'Mariam Adam', 'Nurse', 'Tawila', 'nurse.twl', 'd34899c9e18046a54a703948c20d60708ccbe433935c7e647ed366fdd6fa527f', 'hcs-nurse.twl', TRUE),
+  ('user-pharmacy-twl', 'يوسف إبراهيم', 'Yousif Ibrahim', 'Pharmacist', 'Tawila', 'pharmacy.twl', 'c0a9dcf39f264f97421b4ae2fb51dd579d21abe1fe8510a6fc8b603560483de1', 'hcs-pharmacy.twl', TRUE),
+  ('user-lab-twl', 'خديجة علي', 'Khadija Ali', 'Lab', 'Tawila', 'lab.twl', 'be00e6d25bdab73d8042a7361da46ee7a4b7cf0b5a6c08946e28914da4d7d5aa', 'hcs-lab.twl', TRUE),
+  ('user-doctor-fsr', 'د. موسى عبد الله', 'Dr. Musa Abdalla', 'Doctor', 'El Fasher', 'doctor.fsr', '18e2f6912df6a342f2274b32c69e8f3b62b9ad10abc6bb36bcb4ef218aceae0a', 'hcs-doctor.fsr', TRUE),
+  ('user-nurse-fsr', 'حواء إسحاق', 'Hawwa Ishag', 'Nurse', 'El Fasher', 'nurse.fsr', 'aa315345e7a1eb422a509e285c0d419dcaec57a392e64058154c4e09e3845527', 'hcs-nurse.fsr', TRUE),
+  ('user-pharmacy-fsr', 'آدم سليمان', 'Adam Suleiman', 'Pharmacist', 'El Fasher', 'pharmacy.fsr', '0cee3460b3fff8973fb5b49596de53483166f73e9ec521d94432fbe91cb7a2b0', 'hcs-pharmacy.fsr', TRUE),
+  ('user-lab-fsr', 'فاطمة عمر', 'Fatima Omar', 'Lab', 'El Fasher', 'lab.fsr', '36cb94efe1f51ed815a80e8ece8ac24ba0efccbb6e408c5381dc1c4216ffc43d', 'hcs-lab.fsr', TRUE),
+  ('user-doctor-gen', 'د. إبراهيم هارون', 'Dr. Ibrahim Haroun', 'Doctor', 'El Geneina', 'doctor.gen', '06b6604819e9b116cdbcb46bf57aff69e61e3090cf1ee9fc25612263dc86b130', 'hcs-doctor.gen', TRUE),
+  ('user-nurse-gen', 'آمنة أبكر', 'Amna Abakar', 'Nurse', 'El Geneina', 'nurse.gen', 'b854ce8de0d1e1207c609a25fb2083ce385039a7f8e379018fabac6ec2a179eb', 'hcs-nurse.gen', TRUE),
+  ('user-pharmacy-gen', 'إسحاق موسى', 'Ishag Musa', 'Pharmacist', 'El Geneina', 'pharmacy.gen', 'e6d2c163f58cb49fdf1cde82701a70c2e555814145ba41e502173ebea19f5c10', 'hcs-pharmacy.gen', TRUE),
+  ('user-lab-gen', 'زينب يوسف', 'Zeinab Yousif', 'Lab', 'El Geneina', 'lab.gen', '60ce665b1ac7e3aa31b18e559ae115fbce4145b636f072cf2b623cb8b6b6bb7a', 'hcs-lab.gen', TRUE),
+  ('user-doctor-zal', 'د. فاطنة محمد', 'Dr. Fatna Mohammed', 'Doctor', 'Zalingei', 'doctor.zal', '35aa45f4dccd5913b17fbd4af6cbe09404d1fce338d3292067810177f19836d2', 'hcs-doctor.zal', TRUE),
+  ('user-nurse-zal', 'حليمة آدم', 'Halima Adam', 'Nurse', 'Zalingei', 'nurse.zal', '92effd0b70c166745d185269d5b2b2797022af0b413b4ec84a442e631b08000e', 'hcs-nurse.zal', TRUE),
+  ('user-pharmacy-zal', 'عمر جبريل', 'Omar Jibril', 'Pharmacist', 'Zalingei', 'pharmacy.zal', '3b5644693ee8d5c2648ed5a348483134249c257ba5b50fc59682f583d0cf65d3', 'hcs-pharmacy.zal', TRUE),
+  ('user-lab-zal', 'مريم علي', 'Mariam Ali', 'Lab', 'Zalingei', 'lab.zal', '7a21140c1014b77286337105cfee5c3b1e3ec1e080ab86d44659519f186b6d29', 'hcs-lab.zal', TRUE),
+  ('user-doctor-nyl', 'د. عبد الله الشريف', 'Dr. Abdalla El Sharif', 'Doctor', 'Nyala', 'doctor.nyl', '941ae0331f9f82dd9ab9ee10f02e35422ad97bf84fa74bdc75bf30c428a6fff9', 'hcs-doctor.nyl', TRUE),
+  ('user-nurse-nyl', 'سعاد عثمان', 'Suad Osman', 'Nurse', 'Nyala', 'nurse.nyl', '83bf6f630ec8e50be1d3e2591010a8c496e867fbd130d87e987b69fe8fd2f182', 'hcs-nurse.nyl', TRUE),
+  ('user-pharmacy-nyl', 'خالد محمد', 'Khalid Mohammed', 'Pharmacist', 'Nyala', 'pharmacy.nyl', 'af95223e727a605c465658dc56d5569305ffe1d2692f2902930070eb1a468c4f', 'hcs-pharmacy.nyl', TRUE),
+  ('user-lab-nyl', 'نور الهدى حسن', 'Nur Alhuda Hassan', 'Lab', 'Nyala', 'lab.nyl', '6821c935b8e4c36a6d54911fb67895d43d3809cc86c4d0ecd909e25492dc38ed', 'hcs-lab.nyl', TRUE);
 
 INSERT INTO patients (id, qr_code, full_name, full_name_en, age, age_months, gender, phone, location, camp_name, photo_url, created_at, created_by, updated_at) VALUES
   ('HCS-TWL-0001', 'HCS|HCS-TWL-0001|Adam Hassan Mohammed|Tawila', 'آدم حسن محمد', 'Adam Hassan Mohammed', 2, NULL, 'Male', '0912001100', 'Tawila', 'Tawila', NULL, CURRENT_TIMESTAMP, 'seed', CURRENT_TIMESTAMP),

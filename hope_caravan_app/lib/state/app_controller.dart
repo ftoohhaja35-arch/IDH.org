@@ -5,6 +5,7 @@ import '../algorithms/outbreak_detector.dart';
 import '../algorithms/pharmacy_forecast.dart';
 import '../algorithms/triage_algorithm.dart';
 import '../clinical/catalog.dart';
+import '../clinical/lab_workflow.dart';
 import '../data/format.dart';
 import '../data/repository.dart';
 import '../models/medical.dart';
@@ -58,21 +59,54 @@ class AppController extends ChangeNotifier {
   bool get canSwitchSite => user?.role == 'Admin' || user?.role == 'Viewer' || user?.role == 'MedicalDirector';
 
   bool can(String area) {
-    if (area == 'settings') return user?.role == 'Admin';
-    if (area == 'finance') {
-      final role = user?.role;
-      return role == 'Admin' || role == 'Viewer' || role == 'MedicalDirector';
-    }
-    if (area == 'directives') {
-      final role = user?.role;
-      return role != null && role != 'Viewer';
-    }
-    if (area == 'medical-reports') {
-      final role = user?.role;
-      return role == 'Admin' || role == 'MedicalDirector';
-    }
-    if (!roleCan(user?.role, area)) return false;
+    if (!shellAllows(user?.role, area)) return false;
     return settings.moduleEnabled(area);
+  }
+
+  bool get isViewer => user?.role == 'Viewer';
+
+  bool get canManageLab => roleCanManageLab(user?.role) && settings.moduleEnabled('lab');
+
+  /// Patients tab: registration when the role can register, otherwise the
+  /// clinic queue, otherwise a read-only directory.
+  String get patientsTabSection {
+    if (can('register')) return 'register';
+    if (can('clinic')) return 'clinic';
+    return 'patients';
+  }
+
+  /// Inventory tab: pharmacy when allowed, the lab bench for a lab technician,
+  /// otherwise a read-only stock glance.
+  String get inventoryTabSection {
+    if (can('pharmacy')) return 'pharmacy';
+    if (user?.role == 'Lab' && can('lab')) return 'lab';
+    return 'inventory';
+  }
+
+  int get shellTab {
+    if (section == 'dashboard') return 0;
+    if (section == patientsTabSection) return 1;
+    if (section == inventoryTabSection) return 2;
+    return 3;
+  }
+
+  void selectShellTab(int index) {
+    switch (index) {
+      case 0:
+        openSection('dashboard');
+      case 1:
+        openSection(patientsTabSection);
+      case 2:
+        openSection(inventoryTabSection);
+      default:
+        openSection('more');
+    }
+  }
+
+  bool _blockViewer() {
+    if (!isViewer) return false;
+    _setBanner('This account is read only.', 'هذا الحساب للعرض فقط.');
+    return true;
   }
 
   Future<void> bootstrap() async {
@@ -190,7 +224,8 @@ class AppController extends ChangeNotifier {
   }
 
   void openSection(String id) {
-    if (id != 'dashboard' && !can(id)) {
+    const shellTabs = {'dashboard', 'more', 'patients', 'inventory'};
+    if (!shellTabs.contains(id) && id != 'dashboard' && !can(id)) {
       section = 'dashboard';
     } else {
       section = id;
@@ -412,13 +447,40 @@ class AppController extends ChangeNotifier {
   }
 
   List<({VisitRec visit, LabReq request})> get pendingLabs {
+    return labWorklist.where((row) => row.request.status != 'done').toList();
+  }
+
+  List<({VisitRec visit, LabReq request})> get labWorklist {
     final rows = <({VisitRec visit, LabReq request})>[];
     for (final visit in scopedVisits) {
       for (final request in visit.labRequests) {
-        if (request.status != 'done') rows.add((visit: visit, request: request));
+        if (request.testType.isEmpty) continue;
+        rows.add((visit: visit, request: request));
       }
     }
+    int rank(String? color) => switch (color) {
+          'red' => 0,
+          'yellow' => 1,
+          _ => 2,
+        };
+    rows.sort((a, b) {
+      final byColor = rank(a.visit.triageColor).compareTo(rank(b.visit.triageColor));
+      if (byColor != 0) return byColor;
+      return b.visit.visitDate.compareTo(a.visit.visitDate);
+    });
     return rows;
+  }
+
+  int labCount(String bucket) {
+    return labWorklist.where((row) => labBucket(row.request.status) == bucket).length;
+  }
+
+  String personName(String? id) {
+    if (id == null || id.isEmpty) return tr('Walk-in', 'حضور مباشر');
+    for (final account in snapshot?.users ?? const <AppUser>[]) {
+      if (account.id == id) return account.displayName(arabic);
+    }
+    return id;
   }
 
   List<Patient> search(String query) {
@@ -447,6 +509,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<Patient?> register(Map<String, Object?> form) async {
+    if (_blockViewer()) return null;
     try {
       final created = await repo.registerPatient(
         fullName: '${form['nameAr'] ?? ''}',
@@ -466,6 +529,11 @@ class AppController extends ChangeNotifier {
         muac: asDouble(form['muac']),
         symptoms: (form['symptoms'] as List?)?.map((e) => e.toString()).toList() ?? const [],
         dangerSigns: (form['danger'] as List?)?.map((e) => e.toString()).toList() ?? const [],
+        notes: composeVisitNotes(
+          null,
+          heartRate: asInt(form['heartRate']),
+          spo2: asInt(form['spo2']),
+        ),
       );
       await reload();
       _setBanner('Patient ${created.patient.id} registered.', 'تم تسجيل المريض ${created.patient.id}.');
@@ -478,6 +546,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<bool> saveConsultation(Map<String, Object?> form) async {
+    if (_blockViewer()) return false;
     try {
       await repo.saveConsultation(
         visitId: '${form['visitId']}',
@@ -510,6 +579,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<String?> dispense(String visitId, String drugId) async {
+    if (_blockViewer()) return 'read_only';
     final code = await repo.dispense(visitId: visitId, drugId: drugId, dispensedBy: user?.id ?? '');
     await reload();
     if (code == null) {
@@ -524,17 +594,35 @@ class AppController extends ChangeNotifier {
     required String testType,
     required String result,
     required String unit,
+    String flag = kFlagNormal,
+    String? notes,
   }) async {
+    if (_blockViewer()) return false;
+    if (!canManageLab) {
+      _setBanner('This role cannot record lab results.', 'هذا الدور لا يسجل نتائج المختبر.');
+      return false;
+    }
     try {
+      var chosen = flag;
+      final alert = testType == 'Hemoglobin' ? hemoglobinAlert(result) : null;
+      if (alert != null && labFlagRank(alert.flag) > labFlagRank(chosen)) {
+        chosen = alert.flag;
+      }
+      final encoded = encodeLabNote(chosen, notes ?? '');
       await repo.saveLabResult(
         visitId: visitId,
         testType: testType,
         result: result,
         unit: unit,
         labTech: user?.id ?? '',
+        notes: encoded.isEmpty ? null : encoded,
       );
       await reload();
-      _setBanner('Result saved. The doctor is notified.', 'حُفظت النتيجة ونُبّه الطبيب.');
+      if (alert != null) {
+        _setBanner(alert.messageEn, alert.messageAr);
+      } else {
+        _setBanner('Result saved. The doctor is notified.', 'حُفظت النتيجة ونُبّه الطبيب.');
+      }
       _scheduleSync();
       return true;
     } on HopeFailure catch (error) {
@@ -543,7 +631,52 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  Future<bool> startLab({required String visitId, required String testType}) async {
+    if (_blockViewer()) return false;
+    if (!canManageLab) {
+      _setBanner('This role cannot record lab results.', 'هذا الدور لا يسجل نتائج المختبر.');
+      return false;
+    }
+    try {
+      await repo.setLabRequestStatus(visitId: visitId, testType: testType, status: kLabInProgress);
+      await reload();
+      _setBanner('Test started.', 'بدأ الفحص.');
+      _scheduleSync();
+      return true;
+    } on HopeFailure catch (error) {
+      _setBanner('Could not start the test (${error.code}).', 'تعذر بدء الفحص (${error.code}).');
+      return false;
+    }
+  }
+
+  Future<bool> orderWalkInLab({required String patientId, required List<String> tests}) async {
+    if (_blockViewer()) return false;
+    if (!canManageLab) {
+      _setBanner('This role cannot order lab tests.', 'هذا الدور لا يطلب فحوصات.');
+      return false;
+    }
+    final patient = patientById(patientId);
+    if (patient == null) return false;
+    final site = !allSites ? workingSite : (patient.location ?? operationalSites.first.id);
+    try {
+      await repo.orderLabTests(
+        patientId: patientId,
+        site: site,
+        tests: tests,
+        note: 'Walk-in / rapid screening',
+      );
+      await reload();
+      _setBanner('Lab order created.', 'تم إنشاء طلب المختبر.');
+      _scheduleSync();
+      return true;
+    } on HopeFailure catch (error) {
+      _setBanner('Could not create the order (${error.code}).', 'تعذر إنشاء الطلب (${error.code}).');
+      return false;
+    }
+  }
+
   Future<void> acknowledge(String visitId) async {
+    if (_blockViewer()) return;
     await repo.acknowledgeVisitLabs(visitId);
     await reload();
     _scheduleSync();
@@ -556,6 +689,7 @@ class AppController extends ChangeNotifier {
     double? height,
     bool oedema = false,
   }) async {
+    if (_blockViewer()) return;
     await repo.recordNutrition(visitId: visitId, muac: muac, weight: weight, height: height, oedema: oedema);
     await reload();
     _setBanner('Nutrition assessment saved.', 'حُفظ تقييم التغذية.');
@@ -563,6 +697,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> setReferral(String id, String status) async {
+    if (_blockViewer()) return;
     await repo.setReferralStatus(id, status);
     await reload();
     _scheduleSync();
@@ -572,6 +707,44 @@ class AppController extends ChangeNotifier {
     final run = _syncTail.then((_) => _runSync(manual: true));
     _syncTail = _ignore(run);
     return run;
+  }
+
+  /// Reloads SQLite (or Hive on the web) and, when the server answers, pushes
+  /// and pulls. Offline, the local reload still stands.
+  Future<RefreshOutcome> refreshNow() async {
+    await reload();
+    try {
+      final report = await syncNow();
+      final localOnly = report.offline || !report.configured || !report.reachedServer;
+      if (localOnly) {
+        return RefreshOutcome(
+          synced: false,
+          offline: true,
+          pushed: report.pushed,
+          pulled: report.pulled,
+          messageEn: 'Offline. Local register refreshed.',
+          messageAr: 'بدون اتصال. تم تحديث السجل المحلي.',
+        );
+      }
+      final count = report.pushed + report.pulled;
+      return RefreshOutcome(
+        synced: true,
+        offline: false,
+        pushed: report.pushed,
+        pulled: report.pulled,
+        messageEn: 'Synced $count record(s).',
+        messageAr: 'تمت مزامنة $count سجل.',
+      );
+    } catch (_) {
+      return const RefreshOutcome(
+        synced: false,
+        offline: true,
+        pushed: 0,
+        pulled: 0,
+        messageEn: 'Offline. Local register refreshed.',
+        messageAr: 'بدون اتصال. تم تحديث السجل المحلي.',
+      );
+    }
   }
 
   Future<String?> saveSupabaseSettings({required String url, required String anonKey}) async {
@@ -807,6 +980,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<bool> saveFinancial(FinancialRecord record) async {
+    if (_blockViewer()) return false;
     try {
       await repo.saveFinancial(record);
       await reload();
@@ -820,6 +994,7 @@ class AppController extends ChangeNotifier {
   }
 
   Future<bool> deleteFinancial(String id) async {
+    if (_blockViewer()) return false;
     try {
       await repo.deleteFinancial(id);
       await reload();
@@ -918,6 +1093,7 @@ class AppController extends ChangeNotifier {
     required String status,
     String? note,
   }) async {
+    if (_blockViewer()) return false;
     try {
       await repo.updateDirectiveStatus(
         id: id,
@@ -990,4 +1166,22 @@ int _priorityRank(String priority) {
     'Urgent' => 2,
     _ => 1,
   };
+}
+
+class RefreshOutcome {
+  const RefreshOutcome({
+    required this.synced,
+    required this.offline,
+    required this.pushed,
+    required this.pulled,
+    required this.messageEn,
+    required this.messageAr,
+  });
+
+  final bool synced;
+  final bool offline;
+  final int pushed;
+  final int pulled;
+  final String messageEn;
+  final String messageAr;
 }

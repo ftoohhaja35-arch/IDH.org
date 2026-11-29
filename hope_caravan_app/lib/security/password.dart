@@ -6,11 +6,8 @@ import 'package:crypto/crypto.dart';
 ///
 /// Hash is hex SHA-256 of `salt|password`. This is not a substitute for
 /// Supabase Auth once accounts move online; it lets a nurse sign in with
-/// no network. Demo builds ship the password in the README and on the
-/// login screen so training can start on day one. Change it before any
-/// deployment that leaves the team.
-const String kDemoPassword = 'Hope@2026';
-
+/// no network. Seeded accounts no longer share one password. An admin
+/// resets a password from System settings.
 String hashPassword(String password, String salt) {
   return sha256.convert(utf8.encode('$salt|$password')).toString();
 }

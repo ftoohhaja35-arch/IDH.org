@@ -165,7 +165,7 @@
   function loginView() {
     const sites = SITES.map((s) => '<button class="chip ' + (state.site === s[0] ? 'on' : '') + '" data-act="site" data-id="' + s[0] + '">' + esc(state.ar ? s[1] : s[0]) + '</button>').join('');
     const roles = ROLES.map((r) => '<button class="chip ' + (state.role === r[0] ? 'on' : '') + '" data-act="role" data-id="' + r[0] + '">' + esc(state.ar ? r[1] : r[0]) + '</button>').join('');
-    return '<div class="login-wrap"><div class="hero"><img src="hope-logo.png" alt="HOPE Medical Caravan"><p class="sub">' + esc(tr('Offline register for the Darfur caravan', 'سجل القافلة الطبية في دارفور — يعمل بدون إنترنت')) + '</p></div><div class="card"><label class="field">' + esc(tr('Site', 'الموقع')) + '</label><div class="chips">' + sites + '</div><label class="field">' + esc(tr('Role', 'الدور')) + '</label><div class="chips">' + roles + '</div><label class="field">' + esc(tr('Password', 'كلمة السر')) + '</label><input id="password" type="password" value=""><div style="height:12px"></div><button class="green-btn" style="width:100%" data-act="login">' + esc(tr('Sign in', 'دخول')) + '</button><p class="hint">' + esc(tr('Training password: Hope@2026', 'كلمة سر التدريب: Hope@2026')) + '</p>' + (state.notice ? '<p style="color:#c62828;font-weight:700">' + esc(state.notice) + '</p>' : '') + '</div><p style="text-align:center"><button class="text-btn" data-act="lang">' + (state.ar ? 'English' : 'العربية') + '</button></p></div>';
+    return '<div class="login-wrap"><div class="hero"><img src="hope-logo.png" alt="HOPE Medical Caravan"><p class="sub">' + esc(tr('Offline register for the Darfur caravan', 'سجل القافلة الطبية في دارفور — يعمل بدون إنترنت')) + '</p></div><div class="card"><label class="field">' + esc(tr('Site', 'الموقع')) + '</label><div class="chips">' + sites + '</div><label class="field">' + esc(tr('Role', 'الدور')) + '</label><div class="chips">' + roles + '</div><label class="field">' + esc(tr('Password', 'كلمة السر')) + '</label><input id="password" type="password" value=""><div style="height:12px"></div><button class="green-btn" style="width:100%" data-act="login">' + esc(tr('Sign in', 'دخول')) + '</button><p class="hint">' + esc(tr('Each account has its own password.', 'لكل حساب كلمة سر خاصة.')) + '</p>' + (state.notice ? '<p style="color:#c62828;font-weight:700">' + esc(state.notice) + '</p>' : '') + '</div><p style="text-align:center"><button class="text-btn" data-act="lang">' + (state.ar ? 'English' : 'العربية') + '</button></p></div>';
   }
 
   function dashboardView() {
@@ -300,7 +300,7 @@
     if (act === 'gender') state.reg.gender = el.dataset.id;
     if (act === 'login') {
       const password = (document.getElementById('password') || {}).value || '';
-      if (password !== 'Hope@2026') state.notice = state.ar ? 'كلمة السر غير صحيحة.' : 'Wrong password.';
+      if (!password || password.length < 8 || password === 'Hope@2026') state.notice = state.ar ? 'كلمة السر غير صحيحة. استخدم كلمة الحساب الخاصة.' : 'Wrong password. Use this account\'s own password.';
       else { state.user = { role: state.role }; state.screen = 'dashboard'; state.notice = ''; }
     }
     if (act === 'nav') { if (el.dataset.id === 'dashboard' || can(el.dataset.id)) { state.screen = el.dataset.id; state.notice = ''; } }

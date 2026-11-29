@@ -6,7 +6,6 @@ import 'package:hope_caravan_app/data/repository.dart';
 import 'package:hope_caravan_app/data/sqlite_migration.dart';
 import 'package:hope_caravan_app/data/sync_codec.dart';
 import 'package:hope_caravan_app/models/settings.dart';
-import 'package:hope_caravan_app/security/password.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -307,7 +306,7 @@ CREATE TABLE referrals (
       'role': 'MedicalDirector',
       'site': 'All',
       'username': 'director',
-      'password_hash': hashPassword(kDemoPassword, 'hcs-director'),
+      'password_hash': 'custom-hash',
       'password_salt': 'hcs-director',
       'active': 1,
     });

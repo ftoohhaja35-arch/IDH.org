@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/settings.dart';
 import '../state/app_controller.dart';
 import '../theme/hope_theme.dart';
+import '../widgets/hope_chrome.dart';
 import '../widgets/hope_widgets.dart';
 
 class FinanceScreen extends StatelessWidget {
@@ -11,7 +12,11 @@ class FinanceScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const FinancePanel(readOnly: true);
+    return const ModuleFrame(
+      titleEn: 'Finance & Budget',
+      titleAr: 'المالية والميزانية',
+      child: FinancePanel(readOnly: true),
+    );
   }
 }
 
@@ -64,6 +69,7 @@ class _FinancePanelState extends State<FinancePanel> {
     final rows = _rowsFor(app);
     final summary = summarizeFinances(allocated: allocated < 0 ? 0 : allocated, currency: _currency, records: rows);
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
         Text(

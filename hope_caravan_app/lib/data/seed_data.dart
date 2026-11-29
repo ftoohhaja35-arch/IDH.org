@@ -2,7 +2,7 @@ import '../algorithms/nutrition_algorithm.dart';
 import '../algorithms/triage_algorithm.dart';
 import '../clinical/catalog.dart';
 import '../models/records.dart';
-import '../security/password.dart';
+import '../security/seed_accounts.dart';
 import 'format.dart';
 import 'hope_store.dart';
 
@@ -34,7 +34,10 @@ Future<void> _users(HopeStore store) async {
     required String site,
     required String username,
   }) async {
-    final salt = 'hcs-$username';
+    final hash = kSeededPasswordHashes[username];
+    if (hash == null) {
+      throw StateError('No seeded password hash for $username');
+    }
     final user = AppUser(
       id: id,
       fullName: ar,
@@ -42,8 +45,8 @@ Future<void> _users(HopeStore store) async {
       role: role,
       site: site,
       username: username,
-      passwordHash: hashPassword(kDemoPassword, salt),
-      passwordSalt: salt,
+      passwordHash: hash,
+      passwordSalt: 'hcs-$username',
       active: true,
     );
     await store.upsert('users', user.toMap());

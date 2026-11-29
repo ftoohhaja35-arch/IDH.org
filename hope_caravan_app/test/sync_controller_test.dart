@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hope_caravan_app/data/memory_store.dart';
 import 'package:hope_caravan_app/data/repository.dart';
-import 'package:hope_caravan_app/security/password.dart';
 import 'package:hope_caravan_app/services/session_store.dart';
 import 'package:hope_caravan_app/services/supabase_settings.dart';
 import 'package:hope_caravan_app/services/sync_service.dart';
@@ -20,6 +19,7 @@ void main() {
         now: () => DateTime(2026, 11, 29, 9),
       );
       await repo.init();
+      await repo.resetUserPassword(id: 'user-admin', password: 'Test#Admin1');
       final sync = _RecordingSync();
       final app = AppController(
         repo: repo,
@@ -35,7 +35,7 @@ void main() {
       expect(sync.calls, 0);
 
       expect(
-        await app.login(site: 'Tawila', role: 'Admin', password: kDemoPassword),
+        await app.login(site: 'Tawila', role: 'Admin', password: 'Test#Admin1'),
         isTrue,
       );
       await app.syncIdle;
