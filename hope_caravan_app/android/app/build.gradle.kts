@@ -83,6 +83,15 @@ android {
         versionName = flutter.versionName
     }
 
+    // Store native libraries compressed inside the APK. Uncompressed .so files
+    // are what make a universal Flutter APK too large to share; arm64 libflutter.so
+    // and libapp.so drop by about half. Install is still fine on minSdk 24.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     signingConfigs {
         getByName("debug") {
             // v1 (JAR) plus v2/v3 so sideload installs succeed on Android 7+ and
@@ -111,8 +120,12 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 }

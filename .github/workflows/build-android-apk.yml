@@ -73,12 +73,22 @@ jobs:
             } >> "$GITHUB_ENV"
           fi
 
-      - name: Build release APK
+      - name: Build universal release APK
         run: flutter build apk --release
 
-      - name: Upload APK
+      - name: Build per-ABI release APKs
+        run: flutter build apk --release --split-per-abi
+
+      - name: Upload universal APK
         uses: actions/upload-artifact@v4
         with:
           name: hope-caravan-v1.0
           path: hope_caravan_app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+      - name: Upload arm64 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: hope-caravan-v1.0-arm64
+          path: hope_caravan_app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
           if-no-files-found: error
