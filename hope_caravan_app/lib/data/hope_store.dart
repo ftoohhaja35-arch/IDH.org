@@ -1,0 +1,143 @@
+/// Local table storage shared by SQLite, Hive (web) and the in-memory test store.
+abstract class HopeStore {
+  Future<void> init();
+  Future<List<Map<String, Object?>>> all(String table);
+  Future<void> upsert(String table, Map<String, Object?> row);
+  Future<void> delete(String table, String id);
+}
+
+const Map<String, List<String>> kTableColumns = {
+  'patients': [
+    'id',
+    'qr_code',
+    'full_name',
+    'full_name_en',
+    'age',
+    'age_months',
+    'gender',
+    'phone',
+    'location',
+    'camp_name',
+    'photo_url',
+    'created_at',
+    'created_by',
+    'updated_at',
+  ],
+  'visits': [
+    'id',
+    'patient_id',
+    'site',
+    'visit_date',
+    'temperature',
+    'blood_pressure',
+    'weight',
+    'height',
+    'muac',
+    'symptoms',
+    'danger_signs',
+    'triage_score',
+    'triage_color',
+    'diagnosis',
+    'icd10_code',
+    'treatment',
+    'prescription',
+    'lab_requests',
+    'doctor_id',
+    'notes',
+    'status',
+    'created_at',
+    'updated_at',
+  ],
+  'lab_results': [
+    'id',
+    'visit_id',
+    'test_type',
+    'result',
+    'unit',
+    'lab_tech',
+    'notified',
+    'acknowledged',
+    'notes',
+    'created_at',
+  ],
+  'pharmacy_stock': [
+    'id',
+    'drug_name',
+    'quantity_in',
+    'quantity_out',
+    'quantity_available',
+    'expiry_date',
+    'site',
+    'unit',
+    'min_level',
+    'batch_number',
+    'updated_at',
+  ],
+  'pharmacy_dispensing': [
+    'id',
+    'visit_id',
+    'drug_id',
+    'quantity',
+    'dose',
+    'dispensed_by',
+    'dispensed_at',
+  ],
+  'nutrition': [
+    'id',
+    'visit_id',
+    'muac',
+    'weight_kg',
+    'height_cm',
+    'oedema',
+    'whz',
+    'bmiz',
+    'bmi',
+    'nutrition_status',
+    'referred_to_otp',
+    'referred_to_sfp',
+    'needs_inpatient',
+    'notes',
+    'created_at',
+  ],
+  'referrals': [
+    'id',
+    'visit_id',
+    'hospital_name',
+    'reason',
+    'status',
+    'created_at',
+    'updated_at',
+  ],
+  'users': [
+    'id',
+    'full_name',
+    'full_name_en',
+    'role',
+    'site',
+    'username',
+    'password_hash',
+    'password_salt',
+    'active',
+  ],
+  'sync_queue': [
+    'id',
+    'table_name',
+    'record_id',
+    'operation',
+    'payload',
+    'created_at',
+    'synced_at',
+    'status',
+    'retry_count',
+    'last_error',
+  ],
+  'meta': ['id', 'value'],
+};
+
+Map<String, Object?> projectRow(String table, Map<String, Object?> row) {
+  final columns = kTableColumns[table];
+  if (columns == null) {
+    throw StateError('Unknown table $table');
+  }
+  return {for (final column in columns) column: row[column]};
+}
