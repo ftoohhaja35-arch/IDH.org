@@ -20,7 +20,7 @@ Phase 1 is a production-shaped Flutter app plus the SQL the Supabase project nee
 - Arabic is the default (right to left). English is one tap away.
 - Colours are medical blue `#0D47A1`, green `#00A651`, and white. The official logo is on the login screen, the app bar, the patient card, and the English donor PDF.
 - The phone keeps the whole register in SQLite. The browser build keeps it in Hive (IndexedDB). Nothing on those screens waits for a network.
-- Sync to Supabase is real PostgREST upsert code. It runs only when you pass `SUPABASE_URL` and `SUPABASE_ANON_KEY`. Until then the queue stays on the device and the app says so.
+- Sync to Supabase is real bidirectional PostgREST. The app ships with the HOPE project (`https://bwgrlxgemodeeidtqljp.supabase.co`). Override it with `--dart-define=SUPABASE_URL` and `--dart-define=SUPABASE_ANON_KEY`, or from the sync screen (an Admin can change the URL and publishable key). With no network the queue stays on the device and the app keeps working.
 
 ### Decisions
 
@@ -80,7 +80,7 @@ Change that password before a phone leaves the training room.
 2. Open the SQL editor and run `database/schema.sql`.
 3. Run `database/seed.sql` if you want the same demo patients on the server.
 4. For a private pilot that syncs with the anon key, uncomment the pilot policies at the bottom of `schema.sql` and run them. Leave them commented on anything public.
-5. Start the app with:
+5. The app already points at the HOPE project. To point a build at a different project:
 
 ```bash
 flutter run \
@@ -88,7 +88,9 @@ flutter run \
   --dart-define=SUPABASE_ANON_KEY=YOUR_ANON_KEY
 ```
 
-The device upserts each queued row with `on_conflict=id`. It does not send `quantity_available` (Postgres generates that column). Booleans are converted on the way out.
+An Admin can also change the URL and publishable key from the sync button on the dashboard or the app bar. That screen shows the connection, the waiting queue, the last sync time, a connection test, and Sync now.
+
+The phone pushes queued rows in dependency order (`users`, then `patients`, then `visits`, then labs, nutrition, referrals and stock, then dispensing) with `on_conflict=id` and `Prefer: resolution=merge-duplicates`. Deletes use `DELETE`. It does not send `quantity_available` (Postgres generates that column) and it sends JSON booleans. It then pulls server rows back and keeps the newer `updated_at`. With no network, nothing is lost.
 
 ### Clinical rules
 
@@ -135,7 +137,7 @@ docs/                        Browser preview
 - العربية هي اللغة الافتراضية من اليمين إلى اليسار، والإنجليزية بضغطة واحدة.
 - الألوان أزرق `#0D47A1` وأخضر `#00A651` وأبيض. الشعار الرسمي ظاهر في الدخول، والشريط العلوي، وكرت المريض، وتقرير الممول الإنجليزي.
 - الجوال يحفظ السجل في SQLite. نسخة المتصفح تحفظه في Hive. الشاشات لا تنتظر الإنترنت.
-- المزامنة كود حقيقي يرفع الصفوف إلى Supabase عند تمرير العنوان والمفتاح. بدون ذلك تبقى قائمة الانتظار على الجهاز وتظهر رسالة واضحة.
+- المزامنة كود حقيقي يرفع الصفوف إلى Supabase ويسحب التحديثات. التطبيق يشير إلى مشروع قافلة الأمل، ويمكن تبديل العنوان والمفتاح من شاشة المزامنة أو عند البناء. بدون شبكة تبقى قائمة الانتظار على الجهاز.
 
 ### التشغيل
 
@@ -154,13 +156,15 @@ flutter build apk
 1. نفّذ `database/schema.sql` في محرر SQL.
 2. ثم `database/seed.sql` إن أردت بيانات التجربة على الخادم.
 3. سياسات الحماية مفعّلة. مفتاح anon لا يقرأ المرضى حتى تُزيل التعليق عن سياسات التجربة في آخر الملف، وذلك لمشروع خاص فقط.
-4. شغّل التطبيق مع:
+4. مشروع قافلة الأمل مضبوط مسبقاً. لتوجيه نسخة إلى مشروع آخر:
 
 ```bash
 flutter run \
   --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co \
   --dart-define=SUPABASE_ANON_KEY=YOUR_ANON_KEY
 ```
+
+المدير يغيّر العنوان والمفتاح من زر المزامنة، ويرى حالة الاتصال وعدد الانتظار ووقت آخر مزامنة.
 
 ### القواعد السريرية
 

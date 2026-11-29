@@ -6,6 +6,7 @@ import '../state/app_controller.dart';
 import '../theme/hope_theme.dart';
 import '../widgets/hope_widgets.dart';
 import 'dashboard_screen.dart';
+import 'sync_settings_dialog.dart';
 import 'doctor_screen.dart';
 import 'lab_screen.dart';
 import 'nutrition_screen.dart';
@@ -82,6 +83,16 @@ class AppShell extends StatelessWidget {
             tooltip: app.arabic ? 'English' : 'العربية',
             onPressed: app.toggleLanguage,
             icon: Text(app.arabic ? 'EN' : 'ع', style: const TextStyle(fontWeight: FontWeight.w800)),
+          ),
+          IconButton(
+            key: const Key('open-sync-settings'),
+            tooltip: app.tr('Sync', 'مزامنة'),
+            onPressed: () => showSyncSettingsDialog(context),
+            icon: Badge(
+              isLabelVisible: (app.snapshot?.pendingSync ?? 0) > 0,
+              label: Text('${app.snapshot?.pendingSync ?? 0}'),
+              child: Icon(app.syncState == 'offline' ? Icons.cloud_off_outlined : Icons.cloud_sync_outlined),
+            ),
           ),
           IconButton(
             tooltip: app.tr('About', 'عن النظام'),
@@ -201,8 +212,8 @@ class AppShell extends StatelessWidget {
         title: Text(app.tr('HOPE Medical Caravan', 'قافلة الأمل الطبية')),
         content: Text(
           app.tr(
-            'HOPE Caravan System V1.0\nEng. Fath Al-Rahman Gamareldin\nIDH Organization / Hajana\nTawila, El Fasher, El Geneina, Zalingei, Nyala\n+249 99 599 0007\nFtoohhaja35@gmail.com',
-            'نظام قافلة الأمل الطبية — الإصدار 1.0\nم. فتح الرحمن قمرالدين\nمنظمة IDH / هجانة\nطويلة، الفاشر، الجنينة، زالنجي، نيالا\n+249 99 599 0007\nFtoohhaja35@gmail.com',
+            'HOPE Caravan System V1.1\nEng. Fath Al-Rahman Gamareldin\nIDH Organization / Hajana\nTawila, El Fasher, El Geneina, Zalingei, Nyala\n+249 99 599 0007\nFtoohhaja35@gmail.com',
+            'نظام قافلة الأمل الطبية — الإصدار 1.1\nم. فتح الرحمن قمرالدين\nمنظمة IDH / هجانة\nطويلة، الفاشر، الجنينة، زالنجي، نيالا\n+249 99 599 0007\nFtoohhaja35@gmail.com',
           ),
         ),
         actions: [
