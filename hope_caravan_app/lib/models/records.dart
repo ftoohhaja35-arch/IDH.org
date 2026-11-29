@@ -614,6 +614,7 @@ class CaravanSnapshot {
     required this.referrals,
     required this.users,
     required this.pendingSync,
+    this.stuckSync = 0,
   });
 
   final List<Patient> patients;
@@ -625,4 +626,5 @@ class CaravanSnapshot {
   final List<ReferralRec> referrals;
   final List<AppUser> users;
   final int pendingSync;
+  final int stuckSync;
 }

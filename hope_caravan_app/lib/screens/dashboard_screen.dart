@@ -6,6 +6,7 @@ import '../clinical/catalog.dart';
 import '../state/app_controller.dart';
 import '../theme/hope_theme.dart';
 import '../widgets/hope_widgets.dart';
+import 'sync_settings_dialog.dart';
 
 class DashboardScreen extends StatelessWidget {
   const DashboardScreen({super.key});
@@ -85,7 +86,7 @@ class DashboardScreen extends StatelessWidget {
             ),
           ),
         const SizedBox(height: 14),
-        _syncRow(app),
+        _syncRow(context, app),
         const SizedBox(height: 8),
         SectionTitle(app.tr('Alerts', 'تنبيهات')),
         if (critical.isEmpty && outbreaks.isEmpty && stock.isEmpty)
@@ -124,11 +125,15 @@ class DashboardScreen extends StatelessWidget {
     );
   }
 
-  Widget _syncRow(AppController app) {
+  Widget _syncRow(BuildContext context, AppController app) {
     final pending = app.snapshot?.pendingSync ?? 0;
     return Row(
       children: [
-        Icon(Icons.cloud_off_outlined, color: pending == 0 ? HopeColors.green : HopeColors.blue, size: 18),
+        Icon(
+          app.syncState == 'offline' ? Icons.cloud_off_outlined : Icons.cloud_sync_outlined,
+          color: pending == 0 ? HopeColors.green : HopeColors.blue,
+          size: 18,
+        ),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
@@ -136,7 +141,11 @@ class DashboardScreen extends StatelessWidget {
             style: const TextStyle(color: HopeColors.muted),
           ),
         ),
-        TextButton(onPressed: app.busy ? null : app.syncNow, child: Text(app.tr('Sync', 'مزامنة'))),
+        TextButton(
+          key: const Key('dashboard-sync'),
+          onPressed: () => showSyncSettingsDialog(context),
+          child: Text(app.tr('Sync', 'مزامنة')),
+        ),
       ],
     );
   }

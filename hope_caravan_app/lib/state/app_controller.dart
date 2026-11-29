@@ -39,6 +39,15 @@ class AppController extends ChangeNotifier {
   String? bannerEn;
   String? bannerAr;
   Uint8List? logoBytes;
+  DateTime? lastSyncAt;
+  String syncState = 'idle';
+  Future<void> _syncTail = Future<void>.value();
+
+  Future<void> get syncIdle => _syncTail;
+  String get supabaseUrl => syncService.url;
+  String get supabaseAnonKey => syncService.anonKey;
+  bool get supabaseConfigured => syncService.configured;
+  bool get supabaseUsingOverride => syncService.usingOverride;
 
   String tr(String en, String ar) => arabic ? ar : en;
   String get today => localDate(DateTime.now());
@@ -46,6 +55,12 @@ class AppController extends ChangeNotifier {
   bool can(String area) => roleCan(user?.role, area);
 
   Future<void> bootstrap() async {
+    try {
+      await syncService.restoreSettings();
+    } catch (_) {
+      // Keep the compiled project if the phone cannot read saved settings.
+    }
+    lastSyncAt = parseTimestamp(await repo.meta('last_sync_at'));
     arabic = await sessionStore.readArabic();
     final saved = await sessionStore.read();
     if (saved != null) {
@@ -66,6 +81,7 @@ class AppController extends ChangeNotifier {
     ready = true;
     notifyListeners();
     chrome.value++;
+    if (user != null) _scheduleSync();
   }
 
   Future<void> reload() async {
@@ -102,6 +118,7 @@ class AppController extends ChangeNotifier {
     ));
     await reload();
     chrome.value++;
+    _scheduleSync();
     return true;
   }
 
@@ -374,6 +391,7 @@ class AppController extends ChangeNotifier {
       );
       await reload();
       _setBanner('Patient ${created.patient.id} registered.', 'تم تسجيل المريض ${created.patient.id}.');
+      _scheduleSync();
       return created.patient;
     } on HopeFailure catch (error) {
       _setBanner('Could not register (${error.code}).', 'تعذر التسجيل (${error.code}).');
@@ -405,6 +423,7 @@ class AppController extends ChangeNotifier {
       );
       await reload();
       _setBanner('Sent to pharmacy and laboratory.', 'تم الإرسال إلى الصيدلية والمختبر.');
+      _scheduleSync();
       return true;
     } on HopeFailure catch (error) {
       _setBanner('Could not save (${error.code}).', 'تعذر الحفظ (${error.code}).');
@@ -417,6 +436,7 @@ class AppController extends ChangeNotifier {
     await reload();
     if (code == null) {
       _setBanner('Dispensed and stock updated.', 'تم الصرف وخصم المخزون.');
+      _scheduleSync();
     }
     return code;
   }
@@ -437,6 +457,7 @@ class AppController extends ChangeNotifier {
       );
       await reload();
       _setBanner('Result saved. The doctor is notified.', 'حُفظت النتيجة ونُبّه الطبيب.');
+      _scheduleSync();
       return true;
     } on HopeFailure catch (error) {
       _setBanner('Could not save the result (${error.code}).', 'تعذر حفظ النتيجة (${error.code}).');
@@ -447,6 +468,7 @@ class AppController extends ChangeNotifier {
   Future<void> acknowledge(String visitId) async {
     await repo.acknowledgeVisitLabs(visitId);
     await reload();
+    _scheduleSync();
   }
 
   Future<void> saveNutrition({
@@ -459,21 +481,97 @@ class AppController extends ChangeNotifier {
     await repo.recordNutrition(visitId: visitId, muac: muac, weight: weight, height: height, oedema: oedema);
     await reload();
     _setBanner('Nutrition assessment saved.', 'حُفظ تقييم التغذية.');
+    _scheduleSync();
   }
 
   Future<void> setReferral(String id, String status) async {
     await repo.setReferralStatus(id, status);
     await reload();
+    _scheduleSync();
   }
 
-  Future<void> syncNow() async {
-    busy = true;
+  Future<SyncReport> syncNow() {
+    final run = _syncTail.then((_) => _runSync(manual: true));
+    _syncTail = _ignore(run);
+    return run;
+  }
+
+  Future<String?> saveSupabaseSettings({required String url, required String anonKey}) async {
+    final trimmedUrl = url.trim();
+    final trimmedKey = anonKey.trim();
+    if (trimmedUrl.isEmpty && trimmedKey.isEmpty) {
+      await resetSupabaseSettings();
+      return null;
+    }
+    final problem = syncService.validateSettings(trimmedUrl, trimmedKey);
+    if (problem != null) return problem;
+    await syncService.saveSettings(url: trimmedUrl, anonKey: trimmedKey);
     notifyListeners();
-    final report = await syncService.push(repo);
-    busy = false;
-    bannerEn = report.messageEn;
-    bannerAr = report.messageAr;
-    await reload();
+    return null;
+  }
+
+  Future<void> resetSupabaseSettings() async {
+    await syncService.resetSettings();
+    notifyListeners();
+  }
+
+  void _scheduleSync() {
+    final run = _syncTail.then((_) => _runSync(manual: false));
+    _syncTail = _ignore(run);
+  }
+
+  Future<void> _ignore(Future<SyncReport> run) async {
+    try {
+      await run;
+    } catch (_) {
+      // _runSync already records the failure. This only keeps the chain alive.
+    }
+  }
+
+  Future<SyncReport> _runSync({required bool manual}) async {
+    if (manual) {
+      busy = true;
+      notifyListeners();
+    }
+    try {
+      final report = await syncService.synchronize(repo);
+      if (report.finishedAt != null) lastSyncAt = report.finishedAt;
+      syncState = !report.configured
+          ? 'unconfigured'
+          : report.offline
+              ? 'offline'
+              : report.failed > 0
+                  ? 'error'
+                  : 'ok';
+      final show = manual || report.pushed > 0 || report.pulled > 0 || report.failed > 0;
+      if (show) {
+        bannerEn = report.messageEn;
+        bannerAr = report.messageAr;
+      }
+      await reload();
+      return report;
+    } catch (error) {
+      syncState = 'error';
+      if (manual) {
+        bannerEn = 'Sync stopped.';
+        bannerAr = 'توقفت المزامنة.';
+      }
+      return SyncReport(
+        configured: syncService.configured,
+        pushed: 0,
+        failed: 1,
+        pulled: 0,
+        skipped: 0,
+        offline: false,
+        reachedServer: false,
+        messageEn: 'Sync stopped.',
+        messageAr: 'توقفت المزامنة.',
+        rawError: error.toString(),
+      );
+    } finally {
+      if (manual) busy = false;
+      notifyListeners();
+    }
   }
 
   DonorReportData reportData({required int days}) {

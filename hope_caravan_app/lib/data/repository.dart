@@ -8,6 +8,7 @@ import '../security/password.dart';
 import 'format.dart';
 import 'hope_store.dart';
 import 'seed_data.dart';
+import 'sync_codec.dart';
 
 class HopeRepository {
   HopeRepository(this.store, {DateTime Function()? now}) : _now = now ?? DateTime.now;
@@ -24,7 +25,16 @@ class HopeRepository {
   }
 
   Future<CaravanSnapshot> load() async {
-    final pending = await store.all('sync_queue');
+    final queue = await store.all('sync_queue');
+    var waiting = 0;
+    var stuck = 0;
+    for (final row in queue) {
+      if (isRetryableQueueRow(row['status'], row['retry_count'])) {
+        waiting++;
+      } else if (row['status'] == 'error') {
+        stuck++;
+      }
+    }
     return CaravanSnapshot(
       patients: (await store.all('patients')).map(Patient.fromMap).toList(),
       visits: (await store.all('visits')).map(VisitRec.fromMap).toList(),
@@ -34,7 +44,8 @@ class HopeRepository {
       nutrition: (await store.all('nutrition')).map(NutritionRec.fromMap).toList(),
       referrals: (await store.all('referrals')).map(ReferralRec.fromMap).toList(),
       users: (await store.all('users')).map(AppUser.fromMap).toList(),
-      pendingSync: pending.where((row) => row['status'] == 'pending').length,
+      pendingSync: waiting,
+      stuckSync: stuck,
     );
   }
 
@@ -405,9 +416,27 @@ class HopeRepository {
 
   Future<List<Map<String, Object?>>> pendingSync() async {
     final rows = await store.all('sync_queue');
-    final pending = rows.where((row) => row['status'] == 'pending').toList();
-    pending.sort((a, b) => '${a['created_at']}'.compareTo('${b['created_at']}'));
-    return pending;
+    final pending = rows.where((row) => isRetryableQueueRow(row['status'], row['retry_count'])).toList();
+    return orderSyncQueue(pending);
+  }
+
+  Future<Map<String, Object?>?> findRow(String table, String id) async {
+    final rows = await store.all(table);
+    for (final row in rows) {
+      if (row['id']?.toString() == id) return row;
+    }
+    return null;
+  }
+
+  Future<bool> hasUnsyncedChange(String table, String recordId) async {
+    final rows = await store.all('sync_queue');
+    for (final row in rows) {
+      if (row['table_name']?.toString() != table || row['record_id']?.toString() != recordId) {
+        continue;
+      }
+      if (queueBlocksPull(row['status'])) return true;
+    }
+    return false;
   }
 
   Future<void> markSynced(String id) async {
