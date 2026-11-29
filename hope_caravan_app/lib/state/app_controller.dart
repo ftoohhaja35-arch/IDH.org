@@ -7,8 +7,11 @@ import '../algorithms/triage_algorithm.dart';
 import '../clinical/catalog.dart';
 import '../data/format.dart';
 import '../data/repository.dart';
+import '../models/medical.dart';
 import '../models/records.dart';
+import '../models/settings.dart';
 import '../services/pdf_report.dart';
+import '../theme/hope_theme.dart';
 import '../services/session_store.dart';
 import '../services/sync_service.dart';
 
@@ -34,6 +37,7 @@ class AppController extends ChangeNotifier {
   String workingSite = 'Tawila';
   bool arabic = true;
   String section = 'dashboard';
+  int settingsInitialTab = 0;
   String? openVisitId;
   CaravanSnapshot? snapshot;
   String? bannerEn;
@@ -51,8 +55,25 @@ class AppController extends ChangeNotifier {
 
   String tr(String en, String ar) => arabic ? ar : en;
   String get today => localDate(DateTime.now());
-  bool get canSwitchSite => user?.role == 'Admin' || user?.role == 'Viewer';
-  bool can(String area) => roleCan(user?.role, area);
+  bool get canSwitchSite => user?.role == 'Admin' || user?.role == 'Viewer' || user?.role == 'MedicalDirector';
+
+  bool can(String area) {
+    if (area == 'settings') return user?.role == 'Admin';
+    if (area == 'finance') {
+      final role = user?.role;
+      return role == 'Admin' || role == 'Viewer' || role == 'MedicalDirector';
+    }
+    if (area == 'directives') {
+      final role = user?.role;
+      return role != null && role != 'Viewer';
+    }
+    if (area == 'medical-reports') {
+      final role = user?.role;
+      return role == 'Admin' || role == 'MedicalDirector';
+    }
+    if (!roleCan(user?.role, area)) return false;
+    return settings.moduleEnabled(area);
+  }
 
   Future<void> bootstrap() async {
     try {
@@ -72,6 +93,7 @@ class AppController extends ChangeNotifier {
       }
     }
     await reload();
+    _keepWorkingSiteValid();
     try {
       final data = await rootBundle.load('assets/images/hope-logo.png');
       logoBytes = data.buffer.asUint8List();
@@ -86,7 +108,15 @@ class AppController extends ChangeNotifier {
 
   Future<void> reload() async {
     snapshot = await repo.load();
+    _keepWorkingSiteValid();
     notifyListeners();
+  }
+
+  void _keepWorkingSiteValid() {
+    if (workingSite == 'All') return;
+    final enabled = operationalSites.map((site) => site.id).toSet();
+    if (enabled.isEmpty || enabled.contains(workingSite)) return;
+    workingSite = operationalSites.first.id;
   }
 
   Future<bool> login({
@@ -154,6 +184,11 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void openSettings({int tab = 0}) {
+    settingsInitialTab = tab;
+    openSection('settings');
+  }
+
   void openSection(String id) {
     if (id != 'dashboard' && !can(id)) {
       section = 'dashboard';
@@ -169,6 +204,49 @@ class AppController extends ChangeNotifier {
     section = 'clinic';
     notifyListeners();
   }
+
+  SystemSettings get settings => snapshot?.settings ?? SystemSettings.defaults();
+  List<Organization> get organizations => snapshot?.organizations ?? const [];
+  List<FinancialRecord> get financialRecords => snapshot?.financialRecords ?? const [];
+  List<MedicalDirective> get directives => snapshot?.directives ?? const [];
+  List<MedicalReport> get medicalReports => snapshot?.medicalReports ?? const [];
+
+  List<MedicalDirective> directivesForCurrentUser() {
+    final current = user;
+    if (current == null) return const [];
+    final rows = directives.where((row) {
+      return directiveVisibleTo(role: current.role, site: current.site, directive: row);
+    }).toList();
+    rows.sort((a, b) {
+      final rank = _priorityRank(b.priority).compareTo(_priorityRank(a.priority));
+      if (rank != 0) return rank;
+      return (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000));
+    });
+    return rows;
+  }
+
+  int get openDirectiveCount => directivesForCurrentUser().where((row) => row.status == 'Open').length;
+
+  List<OperationalSite> get operationalSites {
+    final enabled = settings.enabledSites;
+    return enabled.isEmpty ? defaultDarfurSites() : enabled;
+  }
+
+  Organization get brandingOrganization => resolveBranding(
+        organizations: organizations,
+        deviceOrganizationId: settings.activeOrganizationId,
+        userOrganizationId: user?.organizationId,
+        adminUsesDevice: user?.role == 'Admin',
+      );
+
+  String get brandName => brandingOrganization.name(arabic);
+  Color get brandPrimary => colorFromHex(brandingOrganization.primaryColor);
+  Color get brandSecondary => colorFromHex(brandingOrganization.secondaryColor, fallback: HopeColors.green);
+
+  /// Custom partner logo. Null means the bundled HOPE mark.
+  Uint8List? get customLogoBytes => decodeLogoData(brandingOrganization.logoData);
+
+  Uint8List? get reportLogoBytes => customLogoBytes ?? logoBytes;
 
   List<Patient> get patients => snapshot?.patients ?? const [];
   List<VisitRec> get visits => snapshot?.visits ?? const [];
@@ -293,7 +371,7 @@ class AppController extends ChangeNotifier {
         count: count,
       ));
     });
-    final alerts = detectOutbreaks(series);
+    final alerts = detectOutbreaks(series, caseThreshold: settings.epidemicAlertThreshold);
     if (allSites) return alerts;
     return alerts.where((alert) => alert.site == workingSite).toList();
   }
@@ -311,12 +389,12 @@ class AppController extends ChangeNotifier {
         drugName: item.drugName,
         site: item.site ?? '',
         available: item.available,
-        minLevel: item.minLevel,
+        minLevel: settings.lowStockThreshold,
         expiry: item.expiryDate == null ? null : DateTime.tryParse(item.expiryDate!),
         dispenses: samples,
       ));
     }
-    return forecastStock(inputs);
+    return forecastStock(inputs, expiryHorizonDays: settings.expiryWarningDays);
   }
 
   List<StockForecast> get stockAlerts => stockForecasts().where((row) => row.needsAttention).toList();
@@ -516,6 +594,7 @@ class AppController extends ChangeNotifier {
   }
 
   void _scheduleSync() {
+    if (!settings.autoSyncOnWrite) return;
     final run = _syncTail.then((_) => _runSync(manual: false));
     _syncTail = _ignore(run);
   }
@@ -611,6 +690,16 @@ class AppController extends ChangeNotifier {
       final visit = row.visitId == null ? null : visitById(row.visitId!);
       return visit != null && (allSites || visit.site == workingSite) && inRange(visit.visitDate);
     });
+    final financeRows = financialRecords.where((row) {
+      if (!allSites && row.site != null && row.site!.isNotEmpty && row.site != workingSite) return false;
+      return inRange(row.recordDate);
+    }).toList();
+    final finance = summarizeFinances(
+      allocated: settings.totalAllocatedBudget,
+      currency: settings.currency,
+      records: financeRows.isEmpty ? _scopedFinance() : financeRows,
+    );
+    final org = brandingOrganization;
     return DonorReportData(
       site: allSites ? 'All Darfur sites' : workingSite,
       from: start,
@@ -624,7 +713,262 @@ class AppController extends ChangeNotifier {
       diagnoses: diagnoses,
       drugs: drugs,
       generatedAt: DateTime.now(),
+      orgName: org.name(false),
+      primaryHex: org.primaryColor,
+      subtitle: org.subtitle(false) ?? 'Donor report — English',
+      showHopeCobrand: org.showHopeCobrand,
+      sitesCovered: operationalSites.map((site) => site.en).join(', '),
+      financial: finance.hasData ? finance : null,
     );
+  }
+
+  List<FinancialRecord> _scopedFinance() {
+    if (allSites) return financialRecords;
+    return financialRecords.where((row) => row.site == null || row.site!.isEmpty || row.site == workingSite).toList();
+  }
+
+  String siteLabel(String id) {
+    for (final site in settings.sites) {
+      if (site.id == id) return site.label(arabic);
+    }
+    if (id == 'All') return tr('All sites', 'كل المواقع');
+    return id;
+  }
+
+  List<String> campsFor(String siteId) {
+    for (final site in settings.sites) {
+      if (site.id == siteId && site.camps.isNotEmpty) return site.camps;
+    }
+    return siteById(siteId).camps;
+  }
+
+  List<String> get hospitalChoices {
+    final names = <String>[
+      for (final site in settings.sites)
+        if (site.hospital.trim().isNotEmpty) site.hospital,
+      ...kExtraHospitals,
+    ];
+    final seen = <String>{};
+    return [for (final name in names) if (seen.add(name)) name];
+  }
+
+  Organization? organizationById(String? id) {
+    if (id == null || id.isEmpty) return null;
+    for (final org in organizations) {
+      if (org.id == id) return org;
+    }
+    return null;
+  }
+
+  Future<bool> saveSettings(SystemSettings next, {bool applyLanguage = false}) async {
+    try {
+      await repo.saveSettings(next);
+      if (applyLanguage && (next.defaultLanguage == 'ar' || next.defaultLanguage == 'en')) {
+        arabic = next.defaultLanguage == 'ar';
+        await sessionStore.writeArabic(arabic);
+      }
+      await reload();
+      chrome.value++;
+      _scheduleSync();
+      _setBanner('System settings saved.', 'حُفظت إعدادات النظام.');
+      return true;
+    } on HopeFailure catch (error) {
+      _setBanner('Could not save settings (${error.code}).', 'تعذر حفظ الإعدادات (${error.code}).');
+      return false;
+    }
+  }
+
+  Future<bool> setActiveOrganization(String id) async {
+    if (organizationById(id) == null) return false;
+    try {
+      await repo.saveSettings(settings.copyWith(activeOrganizationId: id));
+      await reload();
+      chrome.value++;
+      _scheduleSync();
+      return true;
+    } on HopeFailure catch (error) {
+      _setBanner('Could not switch organization (${error.code}).', 'تعذر تبديل المنظمة (${error.code}).');
+      return false;
+    }
+  }
+
+  Future<bool> saveOrganization(Organization org) async {
+    try {
+      await repo.saveOrganization(org);
+      await reload();
+      chrome.value++;
+      _scheduleSync();
+      _setBanner('Organization saved.', 'حُفظت المنظمة.');
+      return true;
+    } on HopeFailure catch (error) {
+      _setBanner('Could not save the organization (${error.code}).', 'تعذر حفظ المنظمة (${error.code}).');
+      return false;
+    }
+  }
+
+  Future<bool> saveFinancial(FinancialRecord record) async {
+    try {
+      await repo.saveFinancial(record);
+      await reload();
+      _scheduleSync();
+      _setBanner('Financial record saved.', 'حُفظ القيد المالي.');
+      return true;
+    } on HopeFailure catch (error) {
+      _setBanner('Could not save the record (${error.code}).', 'تعذر حفظ القيد (${error.code}).');
+      return false;
+    }
+  }
+
+  Future<bool> deleteFinancial(String id) async {
+    try {
+      await repo.deleteFinancial(id);
+      await reload();
+      _scheduleSync();
+      _setBanner('Financial record removed.', 'حُذف القيد المالي.');
+      return true;
+    } on HopeFailure catch (error) {
+      _setBanner('Could not remove the record (${error.code}).', 'تعذر حذف القيد (${error.code}).');
+      return false;
+    }
+  }
+
+  Future<bool> createUser(Map<String, Object?> form) async {
+    try {
+      await repo.createUser(
+        fullName: '${form['nameAr'] ?? ''}',
+        fullNameEn: '${form['nameEn'] ?? ''}',
+        role: '${form['role']}',
+        site: '${form['site']}',
+        username: '${form['username']}',
+        password: '${form['password']}',
+        organizationId: form['organizationId'] as String?,
+        active: form['active'] != false,
+      );
+      await reload();
+      _scheduleSync();
+      _setBanner('User created.', 'تم إنشاء المستخدم.');
+      return true;
+    } on HopeFailure catch (error) {
+      _setBanner('Could not create the user (${error.code}).', 'تعذر إنشاء المستخدم (${error.code}).');
+      return false;
+    }
+  }
+
+  Future<bool> updateUser({
+    required String id,
+    String? role,
+    String? site,
+    String? organizationId,
+    bool? active,
+    bool clearOrganization = false,
+  }) async {
+    try {
+      await repo.updateUser(
+        id: id,
+        role: role,
+        site: site,
+        organizationId: organizationId,
+        active: active,
+        clearOrganization: clearOrganization,
+      );
+      if (user?.id == id) {
+        user = await repo.userById(id);
+      }
+      await reload();
+      chrome.value++;
+      _scheduleSync();
+      _setBanner('User updated.', 'تم تحديث المستخدم.');
+      return true;
+    } on HopeFailure catch (error) {
+      _setBanner('Could not update the user (${error.code}).', 'تعذر تحديث المستخدم (${error.code}).');
+      return false;
+    }
+  }
+
+  Future<bool> resetUserPassword({required String id, required String password}) async {
+    try {
+      await repo.resetUserPassword(id: id, password: password);
+      await reload();
+      _scheduleSync();
+      _setBanner('Password reset on this device.', 'أُعيد تعيين كلمة السر على هذا الجهاز.');
+      return true;
+    } on HopeFailure catch (error) {
+      _setBanner('Could not reset the password (${error.code}).', 'تعذر إعادة تعيين كلمة السر (${error.code}).');
+      return false;
+    }
+  }
+
+  bool get canIssueDirectives => user?.role == 'Admin' || user?.role == 'MedicalDirector';
+
+  Future<bool> saveDirective(MedicalDirective directive) async {
+    try {
+      await repo.saveDirective(directive);
+      await reload();
+      _scheduleSync();
+      _setBanner('Directive sent.', 'أُرسل التوجيه.');
+      return true;
+    } on HopeFailure catch (error) {
+      _setBanner('Could not send the directive (${error.code}).', 'تعذر إرسال التوجيه (${error.code}).');
+      return false;
+    }
+  }
+
+  Future<bool> acknowledgeDirective({
+    required String id,
+    required String status,
+    String? note,
+  }) async {
+    try {
+      await repo.updateDirectiveStatus(
+        id: id,
+        status: status,
+        actorId: user?.id ?? '',
+        note: note,
+      );
+      await reload();
+      _scheduleSync();
+      _setBanner('Directive updated.', 'تم تحديث التوجيه.');
+      return true;
+    } on HopeFailure catch (error) {
+      _setBanner('Could not update the directive (${error.code}).', 'تعذر تحديث التوجيه (${error.code}).');
+      return false;
+    }
+  }
+
+  Future<bool> saveMedicalReport(MedicalReport report) async {
+    try {
+      await repo.saveMedicalReport(report);
+      await reload();
+      _scheduleSync();
+      _setBanner('Medical report saved.', 'حُفظ التقرير الطبي.');
+      return true;
+    } on HopeFailure catch (error) {
+      _setBanner('Could not save the report (${error.code}).', 'تعذر حفظ التقرير (${error.code}).');
+      return false;
+    }
+  }
+
+  Future<bool> escalateReferral(ReferralRec referral) async {
+    final visit = referral.visitId == null ? null : visitById(referral.visitId!);
+    final site = visit?.site ?? workingSite;
+    final patient = visit == null ? null : patientById(visit.patientId);
+    final name = patient?.fullNameEn ?? referral.visitId ?? referral.id;
+    final okStatus = referral.id;
+    await setReferral(okStatus, 'Escalated');
+    return saveDirective(MedicalDirective(
+      id: '',
+      title: 'Escalated referral',
+      body: 'Urgent referral for $name at $site. ${referral.reason}',
+      targetRole: 'Doctor',
+      targetSite: site == 'All' ? 'All' : site,
+      priority: 'Emergency',
+      status: 'Open',
+      authorId: user?.id,
+      statusNote: null,
+      acknowledgedBy: null,
+      createdAt: null,
+      updatedAt: null,
+    ));
   }
 
   void clearBanner() {
@@ -638,4 +982,12 @@ class AppController extends ChangeNotifier {
     bannerAr = ar;
     notifyListeners();
   }
+}
+
+int _priorityRank(String priority) {
+  return switch (priority) {
+    'Emergency' => 3,
+    'Urgent' => 2,
+    _ => 1,
+  };
 }

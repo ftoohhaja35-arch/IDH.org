@@ -65,6 +65,14 @@ Future<void> _users(HopeStore store) async {
     site: 'All',
     username: 'viewer',
   );
+  await add(
+    id: 'user-director',
+    ar: 'د. المدير الطبي العام',
+    en: 'General Medical Director',
+    role: 'MedicalDirector',
+    site: 'All',
+    username: 'director',
+  );
 
   const staff = {
     'Tawila': [

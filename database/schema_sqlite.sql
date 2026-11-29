@@ -1,4 +1,4 @@
--- HOPE Caravan System (HCS) V1.0
+-- HOPE Caravan System (HCS) V1.2
 -- SQLite schema used on the device (sqflite).
 -- Column names match database/schema.sql so a row can sync to Postgres.
 -- quantity_available is a real column here (see the triggers below).
@@ -109,7 +109,7 @@ CREATE TABLE IF NOT EXISTS referrals (
   visit_id TEXT REFERENCES visits(id),
   hospital_name TEXT,
   reason TEXT,
-  status TEXT CHECK (status IN ('Pending', 'Arrived', 'Completed')),
+  status TEXT CHECK (status IN ('Pending', 'Arrived', 'Completed', 'Escalated')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -118,12 +118,105 @@ CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   full_name TEXT,
   full_name_en TEXT,
-  role TEXT CHECK (role IN ('Admin', 'Doctor', 'Nurse', 'Pharmacist', 'Lab', 'Viewer')),
+  role TEXT CHECK (role IN ('Admin', 'Doctor', 'Nurse', 'Pharmacist', 'Lab', 'Viewer', 'MedicalDirector')),
   site TEXT,
   username TEXT UNIQUE,
   password_hash TEXT,
   password_salt TEXT,
-  active INTEGER NOT NULL DEFAULT 1
+  active INTEGER NOT NULL DEFAULT 1,
+  organization_id TEXT
+);
+
+CREATE TABLE IF NOT EXISTS organizations (
+  id TEXT PRIMARY KEY,
+  name_en TEXT NOT NULL,
+  name_ar TEXT NOT NULL,
+  short_code TEXT NOT NULL,
+  subtitle_en TEXT,
+  subtitle_ar TEXT,
+  primary_color TEXT NOT NULL DEFAULT '#0D47A1',
+  secondary_color TEXT NOT NULL DEFAULT '#00A651',
+  logo_data TEXT,
+  contact_email TEXT,
+  contact_phone TEXT,
+  partnership_status TEXT NOT NULL DEFAULT 'Active' CHECK (partnership_status IN ('Active', 'Pilot', 'Inactive')),
+  show_hope_cobrand INTEGER NOT NULL DEFAULT 1,
+  is_primary INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS system_settings (
+  id TEXT PRIMARY KEY,
+  app_name_en TEXT NOT NULL,
+  app_name_ar TEXT NOT NULL,
+  default_language TEXT NOT NULL DEFAULT 'ar' CHECK (default_language IN ('ar', 'en')),
+  sites_json TEXT NOT NULL,
+  module_clinic INTEGER NOT NULL DEFAULT 1,
+  module_pharmacy INTEGER NOT NULL DEFAULT 1,
+  module_lab INTEGER NOT NULL DEFAULT 1,
+  module_nutrition INTEGER NOT NULL DEFAULT 1,
+  module_referrals INTEGER NOT NULL DEFAULT 1,
+  module_donor_report INTEGER NOT NULL DEFAULT 1,
+  epidemic_alert_threshold INTEGER NOT NULL DEFAULT 5 CHECK (epidemic_alert_threshold >= 1),
+  low_stock_threshold INTEGER NOT NULL DEFAULT 20 CHECK (low_stock_threshold >= 0),
+  expiry_warning_days INTEGER NOT NULL DEFAULT 60 CHECK (expiry_warning_days >= 1),
+  auto_sync_on_write INTEGER NOT NULL DEFAULT 1,
+  currency TEXT NOT NULL DEFAULT 'USD' CHECK (currency IN ('USD', 'SDG', 'EUR')),
+  grant_code TEXT,
+  primary_donor TEXT,
+  total_allocated_budget REAL NOT NULL DEFAULT 0 CHECK (total_allocated_budget >= 0),
+  financial_officer TEXT,
+  bank_details TEXT,
+  active_organization_id TEXT,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS financial_records (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('inflow', 'expense')),
+  category TEXT NOT NULL,
+  amount REAL NOT NULL CHECK (amount >= 0),
+  currency TEXT NOT NULL DEFAULT 'USD' CHECK (currency IN ('USD', 'SDG', 'EUR')),
+  record_date TEXT NOT NULL,
+  site TEXT,
+  organization_id TEXT,
+  partner_name TEXT,
+  reference_no TEXT,
+  notes TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS medical_directives (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  target_role TEXT NOT NULL CHECK (target_role IN ('All', 'Doctor', 'Nurse', 'Pharmacist', 'Lab')),
+  target_site TEXT NOT NULL,
+  priority TEXT NOT NULL DEFAULT 'Normal' CHECK (priority IN ('Normal', 'Urgent', 'Emergency')),
+  status TEXT NOT NULL DEFAULT 'Open' CHECK (status IN ('Open', 'Acknowledged', 'Completed')),
+  author_id TEXT,
+  status_note TEXT,
+  acknowledged_by TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS medical_reports (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  site TEXT NOT NULL,
+  period_start TEXT,
+  period_end TEXT,
+  clinical_load TEXT,
+  epidemic_warnings TEXT,
+  drug_shortages TEXT,
+  lab_turnaround TEXT,
+  referral_bottlenecks TEXT,
+  recommendations TEXT,
+  author_id TEXT,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TABLE IF NOT EXISTS sync_queue (
@@ -167,6 +260,16 @@ CREATE INDEX IF NOT EXISTS idx_nutrition_status ON nutrition (nutrition_status);
 CREATE INDEX IF NOT EXISTS idx_referrals_visit ON referrals (visit_id);
 CREATE INDEX IF NOT EXISTS idx_referrals_status ON referrals (status);
 CREATE INDEX IF NOT EXISTS idx_sync_status ON sync_queue (status, created_at);
+CREATE INDEX IF NOT EXISTS idx_users_org ON users (organization_id);
+CREATE INDEX IF NOT EXISTS idx_org_code ON organizations (short_code);
+CREATE INDEX IF NOT EXISTS idx_org_status ON organizations (partnership_status);
+CREATE INDEX IF NOT EXISTS idx_fin_date ON financial_records (record_date);
+CREATE INDEX IF NOT EXISTS idx_fin_site ON financial_records (site);
+CREATE INDEX IF NOT EXISTS idx_fin_kind ON financial_records (kind, category);
+CREATE INDEX IF NOT EXISTS idx_fin_org ON financial_records (organization_id);
+CREATE INDEX IF NOT EXISTS idx_directive_status ON medical_directives (status, priority);
+CREATE INDEX IF NOT EXISTS idx_directive_target ON medical_directives (target_role, target_site);
+CREATE INDEX IF NOT EXISTS idx_medreport_site ON medical_reports (site, created_at);
 
 CREATE TRIGGER IF NOT EXISTS trg_stock_avail_ins
 AFTER INSERT ON pharmacy_stock

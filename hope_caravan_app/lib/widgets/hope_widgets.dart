@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -6,12 +8,21 @@ import '../state/app_controller.dart';
 import '../theme/hope_theme.dart';
 
 class HopeLogo extends StatelessWidget {
-  const HopeLogo({super.key, this.height = 72});
+  const HopeLogo({super.key, this.height = 72, this.bytes});
 
   final double height;
+  final Uint8List? bytes;
 
   @override
   Widget build(BuildContext context) {
+    if (bytes != null && bytes!.isNotEmpty) {
+      return Image.memory(
+        bytes!,
+        height: height,
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+      );
+    }
     return Image.asset(
       'assets/images/hope-logo.png',
       height: height,
@@ -149,6 +160,9 @@ class PatientQrCard extends StatelessWidget {
     required this.id,
     required this.meta,
     required this.payload,
+    this.logoBytes,
+    this.accent = HopeColors.blue,
+    this.orgName,
   });
 
   final String name;
@@ -156,6 +170,9 @@ class PatientQrCard extends StatelessWidget {
   final String id;
   final String meta;
   final String payload;
+  final Uint8List? logoBytes;
+  final Color accent;
+  final String? orgName;
 
   @override
   Widget build(BuildContext context) {
@@ -164,17 +181,19 @@ class PatientQrCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: HopeColors.blue, width: 1.4),
+        border: Border.all(color: accent, width: 1.4),
       ),
       child: Row(
         children: [
-          const HopeLogo(height: 72),
+          HopeLogo(height: 72, bytes: logoBytes),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: HopeColors.blue)),
+                if (orgName != null)
+                  Text(orgName!, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: accent)),
+                Text(name, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: accent)),
                 Text(nameEn, style: const TextStyle(color: HopeColors.muted)),
                 const SizedBox(height: 6),
                 Text(id, style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -228,7 +247,10 @@ class SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8, top: 8),
-      child: Text(text, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: HopeColors.blueDark)),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: Theme.of(context).colorScheme.primary),
+      ),
     );
   }
 }

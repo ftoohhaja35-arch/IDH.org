@@ -1,5 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../models/settings.dart';
+
+Color colorFromHex(String hex, {Color fallback = HopeColors.blue}) {
+  final normalized = normalizeHex(hex);
+  if (normalized.isEmpty) return fallback;
+  final value = int.parse(normalized.substring(1), radix: 16);
+  return Color(0xFF000000 | value);
+}
+
 class HopeColors {
   static const blue = Color(0xFF0D47A1);
   static const blueDark = Color(0xFF082E6B);
@@ -16,15 +25,18 @@ class HopeColors {
 }
 
 class HopeTheme {
-  static ThemeData light() {
+  static ThemeData light({
+    Color primary = HopeColors.blue,
+    Color secondary = HopeColors.green,
+  }) {
     final base = ThemeData(
       useMaterial3: true,
       brightness: Brightness.light,
       scaffoldBackgroundColor: HopeColors.bg,
-      colorScheme: const ColorScheme.light(
-        primary: HopeColors.blue,
+      colorScheme: ColorScheme.light(
+        primary: primary,
         onPrimary: Colors.white,
-        secondary: HopeColors.green,
+        secondary: secondary,
         onSecondary: Colors.white,
         surface: Colors.white,
         error: HopeColors.red,
@@ -37,9 +49,9 @@ class HopeTheme {
         bodyColor: HopeColors.ink,
         displayColor: HopeColors.ink,
       ),
-      appBarTheme: const AppBarTheme(
+      appBarTheme: AppBarTheme(
         backgroundColor: Colors.white,
-        foregroundColor: HopeColors.blue,
+        foregroundColor: primary,
         elevation: 0,
         centerTitle: false,
         surfaceTintColor: Colors.white,
@@ -67,12 +79,12 @@ class HopeTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: HopeColors.blue, width: 1.6),
+          borderSide: BorderSide(color: primary, width: 1.6),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: HopeColors.green,
+          backgroundColor: secondary,
           foregroundColor: Colors.white,
           minimumSize: const Size(48, 48),
           textStyle: const TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w700, fontSize: 16),
@@ -80,7 +92,7 @@ class HopeTheme {
         ),
       ),
       chipTheme: base.chipTheme.copyWith(
-        selectedColor: HopeColors.blue,
+        selectedColor: primary,
         checkmarkColor: Colors.white,
         labelStyle: const TextStyle(fontFamily: 'Cairo'),
         side: const BorderSide(color: HopeColors.line),

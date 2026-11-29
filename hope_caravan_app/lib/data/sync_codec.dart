@@ -7,6 +7,8 @@ import 'hope_store.dart';
 /// they depend on visits (and stock does not depend on the others).
 /// `pharmacy_dispensing` depends on both a visit and a stock row, so it is last.
 const kSyncTables = <String>[
+  'organizations',
+  'system_settings',
   'users',
   'patients',
   'visits',
@@ -15,17 +17,27 @@ const kSyncTables = <String>[
   'referrals',
   'pharmacy_stock',
   'pharmacy_dispensing',
+  'financial_records',
+  'medical_directives',
+  'medical_reports',
 ];
 
+/// Organizations and settings come before users (a user may point at an org).
+/// Financial rows have no foreign key, but they follow the clinical tables.
 const kSyncRank = <String, int>{
-  'users': 0,
-  'patients': 1,
-  'visits': 2,
-  'lab_results': 3,
-  'nutrition': 3,
-  'referrals': 3,
-  'pharmacy_stock': 3,
-  'pharmacy_dispensing': 4,
+  'organizations': 0,
+  'system_settings': 1,
+  'users': 2,
+  'patients': 3,
+  'visits': 4,
+  'lab_results': 5,
+  'nutrition': 5,
+  'referrals': 5,
+  'pharmacy_stock': 5,
+  'pharmacy_dispensing': 6,
+  'financial_records': 7,
+  'medical_directives': 8,
+  'medical_reports': 8,
 };
 
 /// SQLite stores these as 0/1. Postgres stores them as BOOLEAN.
@@ -38,6 +50,16 @@ const kBoolColumns = <String, List<String>>{
     'needs_inpatient',
   ],
   'users': ['active'],
+  'organizations': ['show_hope_cobrand', 'is_primary'],
+  'system_settings': [
+    'module_clinic',
+    'module_pharmacy',
+    'module_lab',
+    'module_nutrition',
+    'module_referrals',
+    'module_donor_report',
+    'auto_sync_on_write',
+  ],
 };
 
 const kTracksUpdatedAt = <String>{
@@ -45,6 +67,21 @@ const kTracksUpdatedAt = <String>{
   'visits',
   'pharmacy_stock',
   'referrals',
+  'organizations',
+  'system_settings',
+  'financial_records',
+  'medical_directives',
+  'medical_reports',
+};
+
+/// Tables added in V1.2. A server that has not run the migration answers
+/// these with "relation does not exist". Sync skips them and keeps going.
+const kOptionalSyncTables = <String>{
+  'organizations',
+  'system_settings',
+  'financial_records',
+  'medical_directives',
+  'medical_reports',
 };
 
 /// HTTP failures are retried. After this many attempts the row stays `error`
@@ -108,6 +145,29 @@ Map<String, Object?> rowForLocal(String table, Map<String, Object?> row) {
     decoded['quantity_available'] = received - issued;
   }
   return projectRow(table, decoded);
+}
+
+/// Applies a remote row onto the local one.
+///
+/// Columns the server did not send stay as they are locally. That keeps
+/// `users.organization_id` when an older database is still missing the column.
+/// `quantity_available` is always taken from the recomputed local value.
+Map<String, Object?> mergeRemoteRow({
+  required String table,
+  required Map<String, Object?> remote,
+  Map<String, Object?>? local,
+}) {
+  final normalized = rowForLocal(table, remote);
+  if (local == null) return normalized;
+  final merged = Map<String, Object?>.from(projectRow(table, local));
+  final columns = kTableColumns[table] ?? const <String>[];
+  for (final column in columns) {
+    final recomputed = table == 'pharmacy_stock' && column == 'quantity_available';
+    if (remote.containsKey(column) || recomputed) {
+      merged[column] = normalized[column];
+    }
+  }
+  return merged;
 }
 
 enum RemoteApply { apply, keepLocal }

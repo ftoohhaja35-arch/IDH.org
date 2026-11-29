@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 
 import 'hope_store.dart';
 import 'sql_script.dart';
+import 'sqlite_migration.dart';
 
 /// On-device SQLite database for Android, iOS and desktop.
 class SqliteStore implements HopeStore {
@@ -22,7 +23,7 @@ class SqliteStore implements HopeStore {
     final path = p.join(dir, 'hope_hcs.db');
     _db = await openDatabase(
       path,
-      version: 1,
+      version: 2,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
@@ -36,6 +37,11 @@ class SqliteStore implements HopeStore {
             continue;
           }
           await db.execute(sql);
+        }
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await applySqliteV2Upgrade(db);
         }
       },
     );

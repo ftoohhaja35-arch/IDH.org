@@ -5,7 +5,6 @@ import 'package:image_picker/image_picker.dart';
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 
-import '../clinical/catalog.dart';
 import '../services/pdf_report.dart';
 import '../state/app_controller.dart';
 import '../theme/hope_theme.dart';
@@ -47,7 +46,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   Widget build(BuildContext context) {
     final app = context.watch<AppController>();
     final site = app.workingSite == 'All' ? 'Tawila' : app.workingSite;
-    final camps = siteById(site).camps;
+    final camps = app.campsFor(site);
     _camp ??= camps.first;
     final found = app.search(_query);
     return ListView(
@@ -207,13 +206,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
             id: patient.id,
             meta: '${patient.ageLabel(app.arabic)} · ${patient.gender ?? ''} · ${patient.location ?? ''}',
             payload: patient.qrCode,
+            logoBytes: app.customLogoBytes,
+            accent: app.brandPrimary,
+            orgName: app.brandName,
           ),
         ),
         actions: [
           TextButton(
             onPressed: () async {
-              final logo = app.logoBytes;
+              final logo = app.reportLogoBytes;
               if (logo == null) return;
+              final org = app.brandingOrganization;
               final bytes = await buildPatientCardPdf(
                 logoBytes: logo,
                 data: PatientCardData(
@@ -224,6 +227,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   gender: patient.gender ?? '',
                   site: patient.location ?? '',
                   qrPayload: patient.qrCode,
+                  orgName: org.name(false),
+                  primaryHex: org.primaryColor,
+                  showHopeCobrand: org.showHopeCobrand,
                 ),
               );
               await Printing.layoutPdf(onLayout: (_) async => bytes, name: '${patient.id}.pdf');

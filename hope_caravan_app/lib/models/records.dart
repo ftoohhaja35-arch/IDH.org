@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import '../data/format.dart';
+import 'medical.dart';
+import 'settings.dart';
 
 class RxLine {
   const RxLine({
@@ -562,6 +564,7 @@ class AppUser {
     required this.passwordHash,
     required this.passwordSalt,
     required this.active,
+    this.organizationId,
   });
 
   final String id;
@@ -573,6 +576,7 @@ class AppUser {
   final String passwordHash;
   final String passwordSalt;
   final bool active;
+  final String? organizationId;
 
   String displayName(bool arabic) => arabic ? fullName : (fullNameEn.isEmpty ? fullName : fullNameEn);
 
@@ -586,6 +590,7 @@ class AppUser {
         'password_hash': passwordHash,
         'password_salt': passwordSalt,
         'active': boolInt(active),
+        'organization_id': organizationId,
       };
 
   factory AppUser.fromMap(Map<String, Object?> map) {
@@ -599,6 +604,7 @@ class AppUser {
       passwordHash: asString(map['password_hash']) ?? '',
       passwordSalt: asString(map['password_salt']) ?? '',
       active: map['active'] == null ? true : asBool(map['active']),
+      organizationId: asString(map['organization_id']),
     );
   }
 }
@@ -613,6 +619,11 @@ class CaravanSnapshot {
     required this.nutrition,
     required this.referrals,
     required this.users,
+    required this.organizations,
+    required this.settings,
+    required this.financialRecords,
+    required this.directives,
+    required this.medicalReports,
     required this.pendingSync,
     this.stuckSync = 0,
   });
@@ -625,6 +636,11 @@ class CaravanSnapshot {
   final List<NutritionRec> nutrition;
   final List<ReferralRec> referrals;
   final List<AppUser> users;
+  final List<Organization> organizations;
+  final SystemSettings settings;
+  final List<FinancialRecord> financialRecords;
+  final List<MedicalDirective> directives;
+  final List<MedicalReport> medicalReports;
   final int pendingSync;
   final int stuckSync;
 }

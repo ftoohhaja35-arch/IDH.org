@@ -21,8 +21,11 @@ class HopeApp extends StatelessWidget {
         builder: (context, _) {
           return MaterialApp(
             debugShowCheckedModeBanner: false,
-            title: 'HOPE Medical Caravan',
-            theme: HopeTheme.light(),
+            title: controller.brandName,
+            theme: HopeTheme.light(
+              primary: controller.brandPrimary,
+              secondary: controller.brandSecondary,
+            ),
             locale: Locale(controller.arabic ? 'ar' : 'en'),
             supportedLocales: const [Locale('ar'), Locale('en')],
             localizationsDelegates: const [

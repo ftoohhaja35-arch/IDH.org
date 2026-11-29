@@ -58,6 +58,7 @@ const kSites = <SiteInfo>[
 
 const kRoles = <RoleInfo>[
   RoleInfo('Admin', 'Admin', 'مدير النظام'),
+  RoleInfo('MedicalDirector', 'General Medical Director', 'المدير الطبي العام'),
   RoleInfo('Doctor', 'Doctor', 'طبيب'),
   RoleInfo('Nurse', 'Nurse', 'تمريض'),
   RoleInfo('Pharmacist', 'Pharmacist', 'صيدلي'),
@@ -185,6 +186,20 @@ String stockId(String site, String drugKey) => 'STK-${siteCode(site)}-$drugKey';
 bool roleCan(String? role, String area) {
   if (role == null) return false;
   if (role == 'Admin') return true;
+  if (role == 'MedicalDirector') {
+    return const {
+      'dashboard',
+      'clinic',
+      'pharmacy',
+      'lab',
+      'nutrition',
+      'reports',
+      'referrals',
+      'directives',
+      'medical-reports',
+      'finance',
+    }.contains(area);
+  }
   const access = {
     'Doctor': ['dashboard', 'register', 'clinic', 'lab', 'nutrition', 'reports', 'referrals'],
     'Nurse': ['dashboard', 'register', 'nutrition', 'reports'],

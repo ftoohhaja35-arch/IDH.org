@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../clinical/catalog.dart';
+import '../models/settings.dart';
 import '../security/password.dart';
 import '../state/app_controller.dart';
 import '../theme/hope_theme.dart';
@@ -40,13 +41,50 @@ class _LoginScreenState extends State<LoginScreen> {
               constraints: const BoxConstraints(maxWidth: 560),
               child: Column(
                 children: [
-                  const HopeLogo(height: 210),
+                  if (app.organizations.isNotEmpty) ...[
+                    DropdownButton<String>(
+                      key: const Key('login-org-switcher'),
+                      value: app.brandingOrganization.id,
+                      isExpanded: true,
+                      items: [
+                        for (final org in app.organizations)
+                          DropdownMenuItem(
+                            value: org.id,
+                            child: Text(org.name(app.arabic)),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) app.setActiveOrganization(value);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  HopeLogo(height: 180, bytes: app.customLogoBytes),
                   const SizedBox(height: 8),
                   Text(
-                    app.tr('Offline register for the Darfur caravan', 'سجل القافلة الطبية في دارفور — يعمل بدون إنترنت'),
+                    app.brandName,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    app.brandingOrganization.subtitle(app.arabic) ??
+                        app.tr('Offline register for the Darfur caravan', 'سجل القافلة الطبية في دارفور — يعمل بدون إنترنت'),
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: HopeColors.muted, fontWeight: FontWeight.w600),
                   ),
+                  if (app.brandingOrganization.showHopeCobrand && app.brandingOrganization.id != kHopeOrgId)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        app.tr('Powered by HOPE Caravan / IDH', 'بدعم قافلة الأمل / IDH'),
+                        style: const TextStyle(color: HopeColors.muted, fontSize: 12),
+                      ),
+                    ),
                   const SizedBox(height: 18),
                   Container(
                     width: double.infinity,
@@ -65,9 +103,9 @@ class _LoginScreenState extends State<LoginScreen> {
                           spacing: 8,
                           runSpacing: 8,
                           children: [
-                            for (final site in kSites)
+                            for (final site in app.operationalSites)
                               ChoiceChip(
-                                label: Text(app.arabic ? site.ar : site.en),
+                                label: Text(site.label(app.arabic)),
                                 selected: _site == site.id,
                                 onSelected: (_) => setState(() => _site = site.id),
                               ),
@@ -138,6 +176,8 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _submit(AppController app) async {
-    await app.login(site: _site, role: _role, password: _password.text);
+    final known = app.operationalSites.any((site) => site.id == _site);
+    final site = known || app.operationalSites.isEmpty ? _site : app.operationalSites.first.id;
+    await app.login(site: site, role: _role, password: _password.text);
   }
 }
