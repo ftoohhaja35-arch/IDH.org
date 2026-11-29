@@ -56,6 +56,7 @@ List<OutbreakAlert> detectOutbreaks(
   DateTime? today,
   int recentDays = 3,
   int baselineDays = 14,
+  int caseThreshold = 5,
 }) {
   final todayDate = _dateOnly(today ?? DateTime.now());
   final grouped = <String, Map<DateTime, int>>{};
@@ -83,8 +84,10 @@ List<OutbreakAlert> detectOutbreaks(
     }
     final expected = baselineDays == 0 ? 0.0 : (baselineTotal / baselineDays) * recentDays;
     final ratio = expected <= 0 ? (recent > 0 ? double.infinity : 0.0) : recent / expected;
-    final spike = recent >= 5 && (expected <= 0 || recent >= expected * 2);
-    final watch = !spike && recent >= 4 && expected > 0 && recent >= expected * 1.5;
+    final spikeMin = caseThreshold < 1 ? 1 : caseThreshold;
+    final watchMin = spikeMin > 1 ? spikeMin - 1 : 1;
+    final spike = recent >= spikeMin && (expected <= 0 || recent >= expected * 2);
+    final watch = !spike && recent >= watchMin && expected > 0 && recent >= expected * 1.5;
     if (!spike && !watch) return;
     final severity = spike ? 'spike' : 'watch';
     final ratioText = ratio.isFinite ? '${ratio.toStringAsFixed(1)}×' : 'new cluster';

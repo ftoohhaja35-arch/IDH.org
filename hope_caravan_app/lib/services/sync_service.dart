@@ -292,6 +292,9 @@ class SyncService {
         if (response.statusCode >= 200 && response.statusCode < 300) {
           await repo.markSynced(id);
           pushed++;
+        } else if (kOptionalSyncTables.contains(table) &&
+            isMissingRemoteTable(response.statusCode, response.body)) {
+          lastError = 'Remote table $table is not migrated yet.';
         } else {
           failed++;
           lastError = SyncRequestException(
@@ -353,6 +356,11 @@ class SyncService {
           );
         }
         reached = true;
+        if (kOptionalSyncTables.contains(table) &&
+            error is SyncRequestException &&
+            isMissingRemoteTable(error.statusCode, error.body)) {
+          continue;
+        }
         failed++;
         lastError = error.toString();
         continue;
@@ -377,7 +385,10 @@ class SyncService {
             skipped++;
             continue;
           }
-          await repo.applyRemote(table, rowForLocal(table, remote));
+          await repo.applyRemote(
+            table,
+            mergeRemoteRow(table: table, remote: remote, local: local),
+          );
           pulled++;
         } catch (error) {
           failed++;
@@ -541,6 +552,20 @@ class SyncService {
       rawError: lastError,
     );
   }
+}
+
+/// PostgREST answers a missing relation with 404 / PGRST205 / 42P01.
+/// Skipping that table lets the original eight tables keep syncing.
+bool isMissingRemoteTable(int statusCode, String body) {
+  final text = body.toLowerCase();
+  if (text.contains('pgrst205') || text.contains('42p01')) return true;
+  if (statusCode == 404 &&
+      (text.contains('could not find') ||
+          text.contains('does not exist') ||
+          text.contains('schema cache'))) {
+    return true;
+  }
+  return false;
 }
 
 bool isConnectivityFailure(Object error) {

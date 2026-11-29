@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hope_caravan_app/data/memory_store.dart';
 import 'package:hope_caravan_app/data/repository.dart';
+import 'package:hope_caravan_app/data/sync_codec.dart';
 import 'package:hope_caravan_app/models/records.dart';
 import 'package:hope_caravan_app/services/supabase_settings.dart';
 import 'package:hope_caravan_app/services/sync_service.dart';
@@ -429,6 +430,60 @@ void main() {
       expect(snap.pendingSync, 1);
     },
   );
+
+  test('missing v1.2 tables do not fail the original eight', () async {
+    final repo = await _repo();
+    await _enqueue(
+      repo,
+      table: 'organizations',
+      id: 'org-hope',
+      created: '2026-01-01T00:00:00Z',
+      payload: {'id': 'org-hope', 'name_en': 'HOPE'},
+    );
+    await _enqueue(
+      repo,
+      table: 'patients',
+      id: 'P-NEW',
+      created: '2026-01-02T00:00:00Z',
+      payload: {'id': 'P-NEW', 'full_name': 'New patient'},
+    );
+    final service = _service((request) async {
+      if (request.url.path.endsWith('/health')) {
+        return http.Response('{}', 200);
+      }
+      final table = request.url.path.split('/').last;
+      if (kOptionalSyncTables.contains(table)) {
+        return http.Response(
+          '{"code":"PGRST205","message":"Could not find the table public.$table in the schema cache"}',
+          404,
+        );
+      }
+      if (request.method == 'GET') {
+        if (table == 'patients') {
+          return http.Response(
+            jsonEncode([_patient('P-REMOTE', 'Remote', '2026-08-01T00:00:00.000Z')]),
+            200,
+          );
+        }
+        return http.Response('[]', 200);
+      }
+      return http.Response('', 201);
+    });
+
+    final report = await service.synchronize(repo);
+    expect(report.failed, 0);
+    expect(report.offline, isFalse);
+    expect(report.pushed, 1);
+    expect(report.pulled, 1);
+    final queued = await repo.store.all('sync_queue');
+    final org = queued.singleWhere((row) => row['table_name'] == 'organizations');
+    expect(org['status'], 'pending');
+    final ids = (await repo.store.all('patients')).map((row) => row['id']).toList();
+    expect(ids, contains('P-REMOTE'));
+    expect((await repo.findRow('patients', 'P-REMOTE'))!['full_name'], 'Remote');
+    final patientQueue = queued.singleWhere((row) => row['record_id'] == 'P-NEW');
+    expect(patientQueue['status'], 'synced');
+  });
 }
 
 Future<HopeRepository> _repo() async {

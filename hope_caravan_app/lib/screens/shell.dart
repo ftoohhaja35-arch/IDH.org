@@ -6,7 +6,11 @@ import '../state/app_controller.dart';
 import '../theme/hope_theme.dart';
 import '../widgets/hope_widgets.dart';
 import 'dashboard_screen.dart';
+import 'directives_screen.dart';
+import 'finance_screen.dart';
+import 'medical_report_screen.dart';
 import 'sync_settings_dialog.dart';
+import 'system_settings_screen.dart';
 import 'doctor_screen.dart';
 import 'lab_screen.dart';
 import 'nutrition_screen.dart';
@@ -25,6 +29,10 @@ class AppShell extends StatelessWidget {
     ('lab', Icons.science_outlined),
     ('nutrition', Icons.monitor_weight_outlined),
     ('reports', Icons.picture_as_pdf_outlined),
+    ('finance', Icons.account_balance_wallet_outlined),
+    ('directives', Icons.campaign_outlined),
+    ('medical-reports', Icons.fact_check_outlined),
+    ('settings', Icons.tune),
   ];
 
   @override
@@ -37,20 +45,20 @@ class AppShell extends StatelessWidget {
         titleSpacing: 12,
         title: Row(
           children: [
-            const HopeLogo(height: 42),
+            HopeLogo(height: 42, bytes: app.customLogoBytes),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                app.tr('HOPE Medical Caravan', 'قافلة الأمل الطبية'),
+                app.brandName,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
               ),
             ),
           ],
         ),
-        bottom: const PreferredSize(
-          preferredSize: Size.fromHeight(3),
-          child: ColoredBox(color: HopeColors.blue, child: SizedBox(height: 3)),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(3),
+          child: ColoredBox(color: Theme.of(context).colorScheme.primary, child: const SizedBox(height: 3)),
         ),
         actions: [
           if (app.canSwitchSite)
@@ -61,8 +69,8 @@ class AppShell extends StatelessWidget {
                 underline: const SizedBox.shrink(),
                 items: [
                   DropdownMenuItem(value: 'All', child: Text(app.tr('All sites', 'كل المواقع'))),
-                  for (final site in kSites)
-                    DropdownMenuItem(value: site.id, child: Text(app.arabic ? site.ar : site.en)),
+                  for (final site in app.operationalSites)
+                    DropdownMenuItem(value: site.id, child: Text(site.label(app.arabic))),
                 ],
                 onChanged: (value) {
                   if (value != null) app.setSite(value);
@@ -74,7 +82,7 @@ class AppShell extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: Text(
-                  app.arabic ? siteById(app.workingSite).ar : app.workingSite,
+                  app.siteLabel(app.workingSite),
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
               ),
@@ -94,6 +102,13 @@ class AppShell extends StatelessWidget {
               child: Icon(app.syncState == 'offline' ? Icons.cloud_off_outlined : Icons.cloud_sync_outlined),
             ),
           ),
+          if (app.can('settings'))
+            IconButton(
+              key: const Key('open-system-settings'),
+              tooltip: app.tr('System settings', 'إعدادات النظام'),
+              onPressed: () => app.openSettings(),
+              icon: const Icon(Icons.tune),
+            ),
           IconButton(
             tooltip: app.tr('About', 'عن النظام'),
             onPressed: () => _about(context, app),
@@ -132,6 +147,10 @@ class AppShell extends StatelessWidget {
       'lab' => const LabScreen(),
       'nutrition' => const NutritionScreen(),
       'reports' => const ReportsScreen(),
+      'finance' => const FinanceScreen(),
+      'directives' => const DirectivesScreen(),
+      'medical-reports' => const MedicalReportScreen(),
+      'settings' => const SystemSettingsScreen(),
       _ => const DashboardScreen(),
     };
   }
@@ -145,6 +164,10 @@ class AppShell extends StatelessWidget {
           'lab' => app.tr('Laboratory', 'المختبر'),
           'nutrition' => app.tr('Nutrition', 'التغذية'),
           'reports' => app.tr('Reports', 'التقارير'),
+          'finance' => app.tr('Finance & Budget', 'المالية والميزانية'),
+          'directives' => app.tr('Directives', 'التوجيهات'),
+          'medical-reports' => app.tr('Medical report', 'التقرير الطبي'),
+          'settings' => app.tr('System settings', 'إعدادات النظام'),
           _ => id,
         };
     return SafeArea(
@@ -157,7 +180,7 @@ class AppShell extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const HopeLogo(height: 64),
+                HopeLogo(height: 64, bytes: app.customLogoBytes),
                 const SizedBox(height: 8),
                 Text(
                   app.user?.displayName(app.arabic) ?? '',
@@ -176,17 +199,28 @@ class AppShell extends StatelessWidget {
                 for (final item in _items)
                   if (item.$1 == 'dashboard' || app.can(item.$1))
                     ListTile(
-                      leading: Icon(item.$2, color: app.section == item.$1 ? HopeColors.blue : HopeColors.muted),
+                      leading: Icon(item.$2, color: app.section == item.$1 ? Theme.of(context).colorScheme.primary : HopeColors.muted),
                       title: Text(
                         label(item.$1),
                         style: TextStyle(
                           fontWeight: app.section == item.$1 ? FontWeight.w800 : FontWeight.w600,
-                          color: app.section == item.$1 ? HopeColors.blue : HopeColors.ink,
+                          color: app.section == item.$1 ? Theme.of(context).colorScheme.primary : HopeColors.ink,
                         ),
                       ),
+                      trailing: item.$1 == 'directives' && app.openDirectiveCount > 0
+                          ? CircleAvatar(
+                              radius: 11,
+                              backgroundColor: HopeColors.red,
+                              child: Text('${app.openDirectiveCount}', style: const TextStyle(color: Colors.white, fontSize: 11)),
+                            )
+                          : null,
                       selected: app.section == item.$1,
                       onTap: () {
-                        app.openSection(item.$1);
+                        if (item.$1 == 'settings') {
+                          app.openSettings();
+                        } else {
+                          app.openSection(item.$1);
+                        }
                         if (closeDrawer) Navigator.pop(context);
                       },
                     ),
@@ -209,11 +243,11 @@ class AppShell extends StatelessWidget {
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(app.tr('HOPE Medical Caravan', 'قافلة الأمل الطبية')),
+        title: Text(app.brandName),
         content: Text(
           app.tr(
-            'HOPE Caravan System V1.1\nEng. Fath Al-Rahman Gamareldin\nIDH Organization / Hajana\nTawila, El Fasher, El Geneina, Zalingei, Nyala\n+249 99 599 0007\nFtoohhaja35@gmail.com',
-            'نظام قافلة الأمل الطبية — الإصدار 1.1\nم. فتح الرحمن قمرالدين\nمنظمة IDH / هجانة\nطويلة، الفاشر، الجنينة، زالنجي، نيالا\n+249 99 599 0007\nFtoohhaja35@gmail.com',
+            '${app.brandingOrganization.name(false)}\nHOPE Caravan System V1.2\nEng. Fath Al-Rahman Gamareldin\nIDH Organization / Hajana\nTawila, El Fasher, El Geneina, Zalingei, Nyala\n+249 99 599 0007\nFtoohhaja35@gmail.com',
+            '${app.brandingOrganization.name(true)}\nنظام قافلة الأمل الطبية — الإصدار 1.2\nم. فتح الرحمن قمرالدين\nمنظمة IDH / هجانة\nطويلة، الفاشر، الجنينة، زالنجي، نيالا\n+249 99 599 0007\nFtoohhaja35@gmail.com',
           ),
         ),
         actions: [

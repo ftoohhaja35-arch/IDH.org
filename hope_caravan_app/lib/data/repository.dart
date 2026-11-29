@@ -3,7 +3,9 @@ import 'dart:convert';
 import '../algorithms/nutrition_algorithm.dart';
 import '../algorithms/triage_algorithm.dart';
 import '../clinical/catalog.dart';
+import '../models/medical.dart';
 import '../models/records.dart';
+import '../models/settings.dart';
 import '../security/password.dart';
 import 'format.dart';
 import 'hope_store.dart';
@@ -21,6 +23,21 @@ class HopeRepository {
     final users = await store.all('users');
     if (users.isEmpty) {
       await seedCaravan(store, now: _now());
+    }
+    await _ensureV12Defaults();
+  }
+
+  /// Inserts the HOPE organization and the default settings row when missing.
+  /// Direct upserts, same as the clinical seed, so a first launch does not
+  /// fill the sync queue with rows the server may not have tables for yet.
+  Future<void> _ensureV12Defaults() async {
+    final orgs = await store.all('organizations');
+    if (orgs.isEmpty) {
+      await store.upsert('organizations', Organization.hopeDefault(now: _now()).toMap());
+    }
+    final settings = await store.all('system_settings');
+    if (settings.isEmpty) {
+      await store.upsert('system_settings', SystemSettings.defaults(now: _now()).toMap());
     }
   }
 
@@ -44,6 +61,11 @@ class HopeRepository {
       nutrition: (await store.all('nutrition')).map(NutritionRec.fromMap).toList(),
       referrals: (await store.all('referrals')).map(ReferralRec.fromMap).toList(),
       users: (await store.all('users')).map(AppUser.fromMap).toList(),
+      organizations: (await store.all('organizations')).map(Organization.fromMap).toList(),
+      settings: await _readSettings(),
+      financialRecords: (await store.all('financial_records')).map(FinancialRecord.fromMap).toList(),
+      directives: (await store.all('medical_directives')).map(MedicalDirective.fromMap).toList(),
+      medicalReports: (await store.all('medical_reports')).map(MedicalReport.fromMap).toList(),
       pendingSync: waiting,
       stuckSync: stuck,
     );
@@ -593,12 +615,362 @@ class HopeRepository {
   }
 
   Future<String> _nextPatientId(String site) async {
-    final code = siteCode(site);
+    final settings = await _readSettings();
+    var code = '';
+    for (final item in settings.sites) {
+      if (item.id == site && item.code.isNotEmpty) {
+        code = item.code;
+        break;
+      }
+    }
+    if (code.isEmpty) code = siteCode(site);
     final key = 'seq-$code';
     final current = int.tryParse(await meta(key) ?? '') ?? 0;
     final next = current + 1;
     await setMeta(key, '$next');
     return 'HCS-$code-${next.toString().padLeft(4, '0')}';
+  }
+
+  Future<SystemSettings> _readSettings() async {
+    final rows = await store.all('system_settings');
+    for (final row in rows) {
+      if (row['id'] == kSettingsId) return SystemSettings.fromMap(row);
+    }
+    if (rows.isNotEmpty) return SystemSettings.fromMap(rows.first);
+    return SystemSettings.defaults(now: _now());
+  }
+
+  Future<void> saveSettings(SystemSettings settings) async {
+    final nameEn = settings.appNameEn.trim();
+    final nameAr = settings.appNameAr.trim();
+    if (nameEn.length < 2 && nameAr.length < 2) throw HopeFailure('name');
+    if (settings.defaultLanguage != 'ar' && settings.defaultLanguage != 'en') {
+      throw HopeFailure('language');
+    }
+    if (!kCurrencies.contains(settings.currency)) throw HopeFailure('currency');
+    if (settings.epidemicAlertThreshold < 1) throw HopeFailure('threshold');
+    if (settings.lowStockThreshold < 0) throw HopeFailure('threshold');
+    if (settings.expiryWarningDays < 1) throw HopeFailure('threshold');
+    if (settings.totalAllocatedBudget < 0) throw HopeFailure('amount');
+    if (settings.sites.isEmpty || !settings.sites.any((site) => site.enabled)) {
+      throw HopeFailure('site');
+    }
+    final ids = <String>{};
+    final codes = <String>{};
+    for (final site in settings.sites) {
+      if (site.id.trim().isEmpty || site.en.trim().isEmpty || site.ar.trim().isEmpty) {
+        throw HopeFailure('site');
+      }
+      final code = site.code.trim().toUpperCase();
+      if (code.length < 2 || code.length > 6) throw HopeFailure('site');
+      if (!ids.add(site.id) || !codes.add(code)) throw HopeFailure('site');
+    }
+    await _save(
+      'system_settings',
+      settings
+          .copyWith(
+            appNameEn: nameEn.isEmpty ? nameAr : nameEn,
+            appNameAr: nameAr.isEmpty ? nameEn : nameAr,
+            updatedAt: _now(),
+          )
+          .toMap(),
+    );
+  }
+
+  Future<void> saveOrganization(Organization org) async {
+    final nameEn = org.nameEn.trim();
+    final nameAr = org.nameAr.trim();
+    if (nameEn.length < 2 && nameAr.length < 2) throw HopeFailure('name');
+    final code = org.shortCode.trim().toUpperCase();
+    if (code.length < 2 || code.length > 8) throw HopeFailure('code');
+    if (!validHex(org.primaryColor) || !validHex(org.secondaryColor)) {
+      throw HopeFailure('color');
+    }
+    if (!kPartnershipStatuses.contains(org.partnershipStatus)) {
+      throw HopeFailure('status');
+    }
+    final logo = org.logoData?.trim();
+    if (logo != null && logo.length > 200000) throw HopeFailure('logo');
+    final others = (await store.all('organizations')).map(Organization.fromMap);
+    if (others.any((row) => row.id != org.id && row.shortCode.toUpperCase() == code)) {
+      throw HopeFailure('code');
+    }
+    final saved = org.copyWith(
+      nameEn: nameEn.isEmpty ? nameAr : nameEn,
+      nameAr: nameAr.isEmpty ? nameEn : nameAr,
+      shortCode: code,
+      primaryColor: normalizeHex(org.primaryColor),
+      secondaryColor: normalizeHex(org.secondaryColor),
+      logoData: logo == null || logo.isEmpty ? null : logo,
+      clearLogo: logo == null || logo.isEmpty,
+      updatedAt: _now(),
+    );
+    await _save('organizations', saved.toMap());
+    if (saved.isPrimary) {
+      for (final other in others) {
+        if (other.id == saved.id || !other.isPrimary) continue;
+        await _save('organizations', other.copyWith(isPrimary: false, updatedAt: _now()).toMap());
+      }
+    }
+  }
+
+  Future<FinancialRecord> saveFinancial(FinancialRecord record) async {
+    if (!kFinanceKinds.contains(record.kind)) throw HopeFailure('kind');
+    if (financeCategoryById(record.category) == null) throw HopeFailure('category');
+    if (!kCurrencies.contains(record.currency)) throw HopeFailure('currency');
+    if (record.amount < 0) throw HopeFailure('amount');
+    final day = record.recordDate.trim();
+    if (DateTime.tryParse(day) == null) throw HopeFailure('date');
+    final now = _now();
+    final saved = FinancialRecord(
+      id: record.id.isEmpty ? newId('FIN') : record.id,
+      kind: record.kind,
+      category: record.category,
+      amount: record.amount,
+      currency: record.currency,
+      recordDate: day.length >= 10 ? day.substring(0, 10) : day,
+      site: _blank(record.site),
+      organizationId: _blank(record.organizationId),
+      partnerName: _blank(record.partnerName),
+      referenceNo: _blank(record.referenceNo),
+      notes: _blank(record.notes),
+      createdAt: record.createdAt ?? now,
+      updatedAt: now,
+    );
+    await _save('financial_records', saved.toMap());
+    return saved;
+  }
+
+  Future<void> deleteFinancial(String id) async {
+    final rows = await store.all('financial_records');
+    final found = rows.any((row) => row['id'] == id);
+    if (!found) throw HopeFailure('not_found');
+    await _remove('financial_records', id);
+  }
+
+  Future<AppUser> createUser({
+    required String fullName,
+    required String fullNameEn,
+    required String role,
+    required String site,
+    required String username,
+    required String password,
+    String? organizationId,
+    bool active = true,
+  }) async {
+    final name = fullName.trim();
+    final nameEn = fullNameEn.trim();
+    if (name.length < 2 && nameEn.length < 2) throw HopeFailure('name');
+    if (!kRoles.any((item) => item.id == role)) throw HopeFailure('role');
+    await _requireSite(site);
+    final handle = username.trim().toLowerCase();
+    if (handle.length < 3 || handle.contains(' ')) throw HopeFailure('username');
+    if (password.length < 4) throw HopeFailure('password');
+    await _requireOrganization(organizationId);
+    final users = (await store.all('users')).map(AppUser.fromMap);
+    if (users.any((user) => user.username.toLowerCase() == handle)) {
+      throw HopeFailure('username');
+    }
+    final salt = 'hcs-$handle-${_now().millisecondsSinceEpoch}';
+    final user = AppUser(
+      id: newId('USER'),
+      fullName: name.isEmpty ? nameEn : name,
+      fullNameEn: nameEn.isEmpty ? name : nameEn,
+      role: role,
+      site: site,
+      username: handle,
+      passwordHash: hashPassword(password, salt),
+      passwordSalt: salt,
+      active: active,
+      organizationId: _blank(organizationId),
+    );
+    await _save('users', user.toMap());
+    return user;
+  }
+
+  Future<AppUser> updateUser({
+    required String id,
+    String? role,
+    String? site,
+    String? organizationId,
+    bool? active,
+    bool clearOrganization = false,
+  }) async {
+    final current = await _user(id);
+    final nextRole = role ?? current.role;
+    final nextSite = site ?? current.site;
+    if (!kRoles.any((item) => item.id == nextRole)) throw HopeFailure('role');
+    await _requireSite(nextSite);
+    if (!clearOrganization) await _requireOrganization(organizationId ?? current.organizationId);
+    final nextActive = active ?? current.active;
+    if (current.role == 'Admin' && current.active && (nextRole != 'Admin' || !nextActive)) {
+      final admins = (await store.all('users'))
+          .map(AppUser.fromMap)
+          .where((user) => user.id != id && user.role == 'Admin' && user.active);
+      if (admins.isEmpty) throw HopeFailure('last_admin');
+    }
+    final user = AppUser(
+      id: current.id,
+      fullName: current.fullName,
+      fullNameEn: current.fullNameEn,
+      role: nextRole,
+      site: nextSite,
+      username: current.username,
+      passwordHash: current.passwordHash,
+      passwordSalt: current.passwordSalt,
+      active: nextActive,
+      organizationId: clearOrganization ? null : (organizationId ?? current.organizationId),
+    );
+    await _save('users', user.toMap());
+    return user;
+  }
+
+  Future<void> resetUserPassword({required String id, required String password}) async {
+    if (password.length < 4) throw HopeFailure('password');
+    final current = await _user(id);
+    final salt = 'hcs-${current.username}-${_now().millisecondsSinceEpoch}';
+    final user = AppUser(
+      id: current.id,
+      fullName: current.fullName,
+      fullNameEn: current.fullNameEn,
+      role: current.role,
+      site: current.site,
+      username: current.username,
+      passwordHash: hashPassword(password, salt),
+      passwordSalt: salt,
+      active: current.active,
+      organizationId: current.organizationId,
+    );
+    await _save('users', user.toMap());
+  }
+
+  Future<MedicalDirective> saveDirective(MedicalDirective directive) async {
+    final title = directive.title.trim();
+    final body = directive.body.trim();
+    if (title.length < 2) throw HopeFailure('title');
+    if (body.length < 2) throw HopeFailure('body');
+    if (!kDirectiveRoles.contains(directive.targetRole)) throw HopeFailure('role');
+    if (!kDirectivePriorities.contains(directive.priority)) throw HopeFailure('priority');
+    if (!kDirectiveStatuses.contains(directive.status)) throw HopeFailure('status');
+    final site = directive.targetSite.trim().isEmpty ? 'All' : directive.targetSite.trim();
+    if (site != 'All') await _requireSite(site);
+    final now = _now();
+    final saved = MedicalDirective(
+      id: directive.id.isEmpty ? newId('DIR') : directive.id,
+      title: title,
+      body: body,
+      targetRole: directive.targetRole,
+      targetSite: site,
+      priority: directive.priority,
+      status: directive.status,
+      authorId: _blank(directive.authorId),
+      statusNote: _blank(directive.statusNote),
+      acknowledgedBy: _blank(directive.acknowledgedBy),
+      createdAt: directive.createdAt ?? now,
+      updatedAt: now,
+    );
+    await _save('medical_directives', saved.toMap());
+    return saved;
+  }
+
+  Future<MedicalDirective> updateDirectiveStatus({
+    required String id,
+    required String status,
+    required String actorId,
+    String? note,
+  }) async {
+    if (!kDirectiveStatuses.contains(status)) throw HopeFailure('status');
+    final rows = await store.all('medical_directives');
+    MedicalDirective? current;
+    for (final row in rows) {
+      if (row['id'] == id) current = MedicalDirective.fromMap(row);
+    }
+    if (current == null) throw HopeFailure('not_found');
+    final saved = MedicalDirective(
+      id: current.id,
+      title: current.title,
+      body: current.body,
+      targetRole: current.targetRole,
+      targetSite: current.targetSite,
+      priority: current.priority,
+      status: status,
+      authorId: current.authorId,
+      statusNote: _blank(note) ?? current.statusNote,
+      acknowledgedBy: actorId,
+      createdAt: current.createdAt,
+      updatedAt: _now(),
+    );
+    await _save('medical_directives', saved.toMap());
+    return saved;
+  }
+
+  Future<MedicalReport> saveMedicalReport(MedicalReport report) async {
+    final title = report.title.trim();
+    if (title.length < 2) throw HopeFailure('title');
+    final site = report.site.trim().isEmpty ? 'All' : report.site.trim();
+    if (site != 'All') await _requireSite(site);
+    final now = _now();
+    final saved = MedicalReport(
+      id: report.id.isEmpty ? newId('MDR') : report.id,
+      title: title,
+      site: site,
+      periodStart: _blank(report.periodStart),
+      periodEnd: _blank(report.periodEnd),
+      clinicalLoad: _blank(report.clinicalLoad),
+      epidemicWarnings: _blank(report.epidemicWarnings),
+      drugShortages: _blank(report.drugShortages),
+      labTurnaround: _blank(report.labTurnaround),
+      referralBottlenecks: _blank(report.referralBottlenecks),
+      recommendations: _blank(report.recommendations),
+      authorId: _blank(report.authorId),
+      createdAt: report.createdAt ?? now,
+      updatedAt: now,
+    );
+    await _save('medical_reports', saved.toMap());
+    return saved;
+  }
+
+  Future<void> _requireSite(String site) async {
+    if (site == 'All') return;
+    final settings = await _readSettings();
+    if (!settings.sites.any((item) => item.id == site)) throw HopeFailure('site');
+  }
+
+  Future<void> _requireOrganization(String? id) async {
+    final orgId = _blank(id);
+    if (orgId == null) return;
+    final rows = await store.all('organizations');
+    if (!rows.any((row) => row['id'] == orgId)) throw HopeFailure('organization');
+  }
+
+  Future<AppUser> _user(String id) async {
+    final rows = await store.all('users');
+    for (final row in rows) {
+      if (row['id'] == id) return AppUser.fromMap(row);
+    }
+    throw HopeFailure('not_found');
+  }
+
+  Future<void> _remove(String table, String id) async {
+    await store.delete(table, id);
+    final existing = await store.all('sync_queue');
+    for (final queued in existing) {
+      if (queued['table_name'] == table && queued['record_id'] == id && queued['status'] == 'pending') {
+        await store.delete('sync_queue', queued['id'].toString());
+      }
+    }
+    await store.upsert('sync_queue', {
+      'id': newId('SYNC'),
+      'table_name': table,
+      'record_id': id,
+      'operation': 'DELETE',
+      'payload': jsonEncode({'id': id}),
+      'created_at': timestampIso(_now()),
+      'synced_at': null,
+      'status': 'pending',
+      'retry_count': 0,
+      'last_error': null,
+    });
   }
 
   Future<void> _save(String table, Map<String, Object?> row) async {
@@ -665,7 +1037,9 @@ class HopeFailure implements Exception {
   String toString() => code;
 }
 
-bool _referralStatus(String status) => status == 'Pending' || status == 'Arrived' || status == 'Completed';
+bool _referralStatus(String status) {
+  return status == 'Pending' || status == 'Arrived' || status == 'Completed' || status == 'Escalated';
+}
 
 String? _blank(String? value) {
   final text = value?.trim();

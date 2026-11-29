@@ -6,6 +6,7 @@ import '../clinical/catalog.dart';
 import '../state/app_controller.dart';
 import '../theme/hope_theme.dart';
 import '../widgets/hope_widgets.dart';
+import 'donor_insight_panel.dart';
 import 'sync_settings_dialog.dart';
 
 class DashboardScreen extends StatelessWidget {
@@ -29,11 +30,33 @@ class DashboardScreen extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       children: [
         if ((app.bannerEn ?? '').isNotEmpty) HopeBanner(text: bannerText(app), onClose: app.clearBanner),
-        Text(
-          app.tr('Hello, ${app.user?.displayName(false) ?? ''}', 'مرحباً، ${app.user?.displayName(true) ?? ''}'),
-          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
+        Row(
+          children: [
+            HopeLogo(height: 56, bytes: app.customLogoBytes),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    app.brandName,
+                    style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: Theme.of(context).colorScheme.primary),
+                  ),
+                  Text(
+                    app.tr('Hello, ${app.user?.displayName(false) ?? ''}', 'مرحباً، ${app.user?.displayName(true) ?? ''}'),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  Text(app.today, style: const TextStyle(color: HopeColors.muted)),
+                  if (app.brandingOrganization.showHopeCobrand && app.brandingOrganization.id != 'org-hope')
+                    Text(
+                      app.tr('Powered by HOPE Caravan / IDH', 'بدعم قافلة الأمل / IDH'),
+                      style: const TextStyle(color: HopeColors.muted, fontSize: 12),
+                    ),
+                ],
+              ),
+            ),
+          ],
         ),
-        Text(app.today, style: const TextStyle(color: HopeColors.muted)),
         const SizedBox(height: 12),
         LayoutBuilder(
           builder: (context, constraints) {
@@ -58,18 +81,20 @@ class DashboardScreen extends StatelessWidget {
                   icon: Icons.child_care_outlined,
                   color: HopeColors.green,
                 ),
-                KpiCard(
-                  label: app.tr('Drugs dispensed', 'أدوية صُرفت'),
-                  value: '${app.todayDrugs}',
-                  icon: Icons.medication_outlined,
-                  color: HopeColors.blueDark,
-                ),
-                KpiCard(
-                  label: app.tr('Referrals', 'حالات إحالة'),
-                  value: '${app.todayReferrals}',
-                  icon: Icons.local_hospital_outlined,
-                  color: HopeColors.red,
-                ),
+                if (app.settings.modulePharmacy)
+                  KpiCard(
+                    label: app.tr('Drugs dispensed', 'أدوية صُرفت'),
+                    value: '${app.todayDrugs}',
+                    icon: Icons.medication_outlined,
+                    color: HopeColors.blueDark,
+                  ),
+                if (app.settings.moduleReferrals)
+                  KpiCard(
+                    label: app.tr('Referrals', 'حالات إحالة'),
+                    value: '${app.todayReferrals}',
+                    icon: Icons.local_hospital_outlined,
+                    color: HopeColors.red,
+                  ),
               ],
             );
           },
@@ -87,6 +112,70 @@ class DashboardScreen extends StatelessWidget {
           ),
         const SizedBox(height: 14),
         _syncRow(context, app),
+        if (app.can('settings') || app.can('finance')) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (app.can('settings'))
+                OutlinedButton.icon(
+                  key: const Key('dashboard-system-settings'),
+                  onPressed: () => app.openSettings(),
+                  icon: const Icon(Icons.tune),
+                  label: Text(app.tr('System settings', 'إعدادات النظام')),
+                ),
+              if (app.can('finance'))
+                OutlinedButton.icon(
+                  key: const Key('dashboard-finance'),
+                  onPressed: () => app.openSection('finance'),
+                  icon: const Icon(Icons.account_balance_wallet_outlined),
+                  label: Text(app.tr('Finance & Budget', 'المالية والميزانية')),
+                ),
+            ],
+          ),
+        ],
+        if (app.openDirectiveCount > 0)
+          Card(
+            child: ListTile(
+              leading: Badge(
+                label: Text('${app.openDirectiveCount}'),
+                child: const Icon(Icons.campaign_outlined),
+              ),
+              title: Text(app.tr('Open medical directives', 'توجيهات طبية مفتوحة')),
+              subtitle: Text(app.directivesForCurrentUser().first.title),
+              onTap: app.can('directives') ? () => app.openSection('directives') : null,
+            ),
+          ),
+        if (app.user?.role == 'MedicalDirector' || app.user?.role == 'Admin') ...[
+          const SizedBox(height: 8),
+          Text(app.tr('Clinical oversight', 'الإشراف السريري'), style: const TextStyle(fontWeight: FontWeight.w800)),
+          if (app.criticalToday.isEmpty) Text(app.tr('No red-triage cases right now.', 'لا توجد حالات فرز أحمر الآن.')),
+          for (final visit in app.criticalToday.take(5))
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(app.patientById(visit.patientId)?.displayName(app.arabic) ?? visit.patientId),
+              subtitle: Text('${visit.site} · ${visit.triageColor ?? ''}'),
+              onTap: app.can('clinic') ? () => app.openVisit(visit.id) : null,
+            ),
+          for (final referral in app.openReferrals.where((row) => row.status == 'Pending' || row.status == 'Escalated').take(6))
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(referral.hospitalName.isEmpty ? app.tr('Referral', 'إحالة') : referral.hospitalName),
+              subtitle: Text('${referral.status} · ${referral.reason}'),
+              trailing: Wrap(
+                spacing: 4,
+                children: [
+                  TextButton(onPressed: () => app.setReferral(referral.id, 'Arrived'), child: Text(app.tr('Approve', 'اعتماد'))),
+                  TextButton(onPressed: () => app.escalateReferral(referral), child: Text(app.tr('Escalate', 'تصعيد'))),
+                ],
+              ),
+            ),
+        ],
+        if (app.user?.role == 'Viewer' && app.settings.moduleDonorReport) ...[
+          const SizedBox(height: 12),
+          const DonorInsightPanel(),
+        ],
         const SizedBox(height: 8),
         SectionTitle(app.tr('Alerts', 'تنبيهات')),
         if (critical.isEmpty && outbreaks.isEmpty && stock.isEmpty)

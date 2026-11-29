@@ -7,6 +7,7 @@ BEGIN;
 INSERT INTO users (id, full_name, full_name_en, role, site, username, password_hash, password_salt, active) VALUES
   ('user-admin', 'مدير النظام', 'System Admin', 'Admin', 'All', 'admin', '8d7bb7be6e5d42b217436dae759d0552c17594cd6ebf3099515fbce63669a61e', 'hcs-admin', TRUE),
   ('user-viewer', 'عرض الممول', 'Donor Viewer', 'Viewer', 'All', 'viewer', 'f07e2c5dcf954f035d5993331b29073b924e5e3f16c3d3e49f2c6a49543a8a2b', 'hcs-viewer', TRUE),
+  ('user-director', 'د. المدير الطبي العام', 'General Medical Director', 'MedicalDirector', 'All', 'director', '814a6acf5b33b7919db2f0dbc2db9ebc5598085f2bf7dfd1f1354c447ec576e6', 'hcs-director', TRUE),
   ('user-doctor-twl', 'د. سارة عثمان', 'Dr. Sara Osman', 'Doctor', 'Tawila', 'doctor.twl', '60e9eb0a5db7e645e632f18da23ad74caf1c63a321f72e3f11a215d140d31880', 'hcs-doctor.twl', TRUE),
   ('user-nurse-twl', 'مريم آدم', 'Mariam Adam', 'Nurse', 'Tawila', 'nurse.twl', 'e73223a530be0280c63a65852615e2b37d75e3b9463bc367548ee21a165d1297', 'hcs-nurse.twl', TRUE),
   ('user-pharmacy-twl', 'يوسف إبراهيم', 'Yousif Ibrahim', 'Pharmacist', 'Tawila', 'pharmacy.twl', '05ab9c242231208613952293c4a2d09c215ee2158df0a69eeff1a79ae46591f2', 'hcs-pharmacy.twl', TRUE),

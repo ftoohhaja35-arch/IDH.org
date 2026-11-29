@@ -48,6 +48,7 @@ class _Queue extends StatelessWidget {
         if (queue.isEmpty) Text(app.tr('No one is waiting.', 'لا يوجد مرضى في الانتظار.')),
         for (final visit in queue)
           _QueueTile(app: app, visit: visit),
+        if (app.can('referrals')) ...[
         const SizedBox(height: 12),
         SectionTitle(app.tr('Open referrals', 'إحالات مفتوحة')),
         for (final referral in app.openReferrals.take(8))
@@ -62,6 +63,7 @@ class _Queue extends StatelessWidget {
                       DropdownMenuItem(value: 'Pending', child: Text('Pending')),
                       DropdownMenuItem(value: 'Arrived', child: Text('Arrived')),
                       DropdownMenuItem(value: 'Completed', child: Text('Completed')),
+                      DropdownMenuItem(value: 'Escalated', child: Text('Escalated')),
                     ],
                     onChanged: (value) {
                       if (value != null) app.setReferral(referral.id, value);
@@ -69,6 +71,7 @@ class _Queue extends StatelessWidget {
                   )
                 : Text(referral.status),
           ),
+        ],
       ],
     );
   }
@@ -324,6 +327,7 @@ class _ConsultationPaneState extends State<ConsultationPane> {
               ),
           ],
         ),
+        if (app.can('referrals')) ...[
         SectionTitle(app.tr('Referral', 'الإحالة')),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
@@ -336,13 +340,16 @@ class _ConsultationPaneState extends State<ConsultationPane> {
             initialValue: _hospital.isEmpty ? null : _hospital,
             decoration: InputDecoration(labelText: app.tr('Hospital', 'المستشفى')),
             items: [
-              for (final name in [...kSites.map((s) => s.hospital), ...kExtraHospitals])
+              if (_hospital.isNotEmpty && !app.hospitalChoices.contains(_hospital))
+                DropdownMenuItem(value: _hospital, child: Text(_hospital)),
+              for (final name in app.hospitalChoices)
                 DropdownMenuItem(value: name, child: Text(name)),
             ],
             onChanged: (value) => setState(() => _hospital = value ?? ''),
           ),
           const SizedBox(height: 8),
           TextField(controller: _reason, decoration: InputDecoration(labelText: app.tr('Reason', 'السبب'))),
+        ],
         ],
         const SizedBox(height: 16),
         SizedBox(

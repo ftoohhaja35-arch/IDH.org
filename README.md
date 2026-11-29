@@ -68,7 +68,8 @@ Training sign-in, any site:
 | Nurse | Register and triage, nutrition, reports |
 | Pharmacist | Dispense and stock |
 | Lab Tech | Enter results (stored as role `Lab`) |
-| Viewer | Dashboard and reports only |
+| Viewer | Dashboard, donor drill-down, and reports only |
+| General Medical Director | All sites: clinic, pharmacy, lab, nutrition, referrals, directives, medical reports |
 
 Password for every training account: `Hope@2026`
 
@@ -77,7 +78,7 @@ Change that password before a phone leaves the training room.
 ### Supabase
 
 1. Create a project.
-2. Open the SQL editor and run `database/schema.sql`.
+2. Open the SQL editor and run `database/schema.sql` on a new project. If the project already has the V1 tables, run `database/migration_v1.2_settings_finance_partners.sql` instead. It adds `organizations`, `system_settings`, `financial_records`, and `users.organization_id`.
 3. Run `database/seed.sql` if you want the same demo patients on the server.
 4. For a private pilot that syncs with the anon key, uncomment the pilot policies at the bottom of `schema.sql` and run them. Leave them commented on anything public.
 5. The app already points at the HOPE project. To point a build at a different project:
@@ -90,7 +91,7 @@ flutter run \
 
 An Admin can also change the URL and publishable key from the sync button on the dashboard or the app bar. That screen shows the connection, the waiting queue, the last sync time, a connection test, and Sync now.
 
-The phone pushes queued rows in dependency order (`users`, then `patients`, then `visits`, then labs, nutrition, referrals and stock, then dispensing) with `on_conflict=id` and `Prefer: resolution=merge-duplicates`. Deletes use `DELETE`. It does not send `quantity_available` (Postgres generates that column) and it sends JSON booleans. It then pulls server rows back and keeps the newer `updated_at`. With no network, nothing is lost.
+The phone pushes queued rows in dependency order (organizations and system settings, then `users`, then `patients`, then `visits`, then labs, nutrition, referrals and stock, then dispensing, then financial records) with `on_conflict=id` and `Prefer: resolution=merge-duplicates`. If the V1.2 tables are not on the server yet, those three are skipped and the original eight tables still sync. Deletes use `DELETE`. It does not send `quantity_available` (Postgres generates that column) and it sends JSON booleans. It then pulls server rows back and keeps the newer `updated_at`. With no network, nothing is lost.
 
 ### Clinical rules
 
@@ -118,6 +119,7 @@ Open `http://127.0.0.1:8765/`. Password `Hope@2026`.
 ```
 database/schema.sql          Postgres / Supabase
 database/schema_sqlite.sql   Device SQLite
+database/migration_v1.2_settings_finance_partners.sql
 database/seed.sql            Demo rows for Supabase
 hope_caravan_app/            Flutter app
   lib/algorithms/            Nutrition, triage, CDS, outbreaks, pharmacy
