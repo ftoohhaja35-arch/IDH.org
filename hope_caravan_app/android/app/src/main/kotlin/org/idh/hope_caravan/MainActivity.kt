@@ -1,4 +1,4 @@
-package org.idh.hopecaravan.hope_caravan_app
+package org.idh.hope_caravan
 
 import io.flutter.embedding.android.FlutterActivity
 
