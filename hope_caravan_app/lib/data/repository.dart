@@ -7,6 +7,7 @@ import '../models/medical.dart';
 import '../models/records.dart';
 import '../models/settings.dart';
 import '../security/password.dart';
+import '../security/seed_accounts.dart';
 import 'format.dart';
 import 'hope_store.dart';
 import 'seed_data.dart';
@@ -25,6 +26,37 @@ class HopeRepository {
       await seedCaravan(store, now: _now());
     }
     await _ensureV12Defaults();
+    await rotateRetiredSeedPasswords();
+  }
+
+  /// Moves seeded accounts that still use the retired training password onto
+  /// their new hash and queues the row. Custom passwords are not touched.
+  Future<int> rotateRetiredSeedPasswords() async {
+    final rows = await store.all('users');
+    var changed = 0;
+    for (final row in rows) {
+      final username = asString(row['username']) ?? '';
+      final salt = asString(row['password_salt']) ?? '';
+      final hash = asString(row['password_hash']) ?? '';
+      final next = replacementForRetiredAccount(username: username, salt: salt, hash: hash);
+      if (next == null) continue;
+      final current = AppUser.fromMap(row);
+      final updated = AppUser(
+        id: current.id,
+        fullName: current.fullName,
+        fullNameEn: current.fullNameEn,
+        role: current.role,
+        site: current.site,
+        username: current.username,
+        passwordHash: next.hash,
+        passwordSalt: next.salt,
+        active: current.active,
+        organizationId: current.organizationId,
+      );
+      await _save('users', updated.toMap());
+      changed++;
+    }
+    return changed;
   }
 
   /// Inserts the HOPE organization and the default settings row when missing.
@@ -113,6 +145,7 @@ class HopeRepository {
     double? muac,
     List<String> symptoms = const [],
     List<String> dangerSigns = const [],
+    String? notes,
   }) async {
     final name = fullName.trim();
     final nameEn = fullNameEn.trim().isEmpty ? name : fullNameEn.trim();
@@ -157,6 +190,7 @@ class HopeRepository {
       symptoms: symptoms,
       dangerSigns: dangerSigns,
       status: 'waiting',
+      notes: notes,
     );
     return (patient: patient, visit: visit);
   }
@@ -328,6 +362,78 @@ class HopeRepository {
     );
     await _save('visits', visit.toMap());
     return saved;
+  }
+
+  Future<void> setLabRequestStatus({
+    required String visitId,
+    required String testType,
+    required String status,
+  }) async {
+    if (status != 'pending' && status != 'in_progress' && status != 'done') {
+      throw HopeFailure('status');
+    }
+    final current = await _visit(visitId);
+    var found = false;
+    final requests = <LabReq>[];
+    for (final req in current.labRequests) {
+      if (req.testType == testType) {
+        found = true;
+        requests.add(req.copyWith(status: status));
+      } else {
+        requests.add(req);
+      }
+    }
+    if (!found) throw HopeFailure('not_found');
+    await _save('visits', _copyVisit(current, labRequests: requests, updatedAt: _now()).toMap());
+  }
+
+  /// Adds tests to today's visit at [site], or opens a walk-in visit.
+  Future<VisitRec> orderLabTests({
+    required String patientId,
+    required String site,
+    required List<String> tests,
+    String? note,
+  }) async {
+    final wanted = tests.map((test) => test.trim()).where((test) => test.isNotEmpty).toList();
+    if (wanted.isEmpty) throw HopeFailure('tests');
+    final patient = await _patient(patientId);
+    final today = localDate(_now());
+    final matches = (await store.all('visits'))
+        .map(VisitRec.fromMap)
+        .where((visit) => visit.patientId == patientId && visit.site == site && visit.visitDate == today)
+        .toList()
+      ..sort((a, b) => (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000)));
+    final VisitRec current;
+    if (matches.isEmpty) {
+      current = await _makeVisit(
+        patient: patient,
+        site: site,
+        when: _now(),
+        status: 'consulted',
+        notes: note,
+      );
+    } else {
+      current = matches.first;
+    }
+    final merged = [...current.labRequests];
+    final seen = merged.map((req) => req.testType).toSet();
+    var added = false;
+    for (final test in wanted) {
+      if (seen.add(test)) {
+        merged.add(LabReq(testType: test, status: 'pending'));
+        added = true;
+      }
+    }
+    final notes = _appendNote(current.notes, note);
+    if (!added && notes == current.notes) return current;
+    final updated = _copyVisit(
+      current,
+      labRequests: merged,
+      notes: notes,
+      updatedAt: _now(),
+    );
+    await _save('visits', updated.toMap());
+    return updated;
   }
 
   Future<void> acknowledgeVisitLabs(String visitId) async {
@@ -514,6 +620,7 @@ class HopeRepository {
     List<String> symptoms = const [],
     List<String> dangerSigns = const [],
     String status = 'waiting',
+    String? notes,
   }) async {
     final triage = _triage(
       temperature: temperature,
@@ -542,7 +649,7 @@ class HopeRepository {
       prescriptions: const [],
       labRequests: const [],
       doctorId: null,
-      notes: null,
+      notes: _blank(notes),
       status: status,
       createdAt: when,
       updatedAt: when,
@@ -1047,6 +1154,17 @@ String? _blank(String? value) {
   return text;
 }
 
+String? _appendNote(String? current, String? extra) {
+  final base = _blank(current);
+  final add = _blank(extra);
+  if (add == null) return base;
+  if (base == null) return add;
+  if (base.contains(add)) return base;
+  return '$base\n$add';
+}
+
+const Object _unchanged = Object();
+
 VisitRec _copyVisit(
   VisitRec visit, {
   double? temperature,
@@ -1058,6 +1176,7 @@ VisitRec _copyVisit(
   List<LabReq>? labRequests,
   String? status,
   DateTime? updatedAt,
+  Object? notes = _unchanged,
 }) {
   return VisitRec(
     id: visit.id,
@@ -1079,7 +1198,7 @@ VisitRec _copyVisit(
     prescriptions: prescriptions ?? visit.prescriptions,
     labRequests: labRequests ?? visit.labRequests,
     doctorId: visit.doctorId,
-    notes: visit.notes,
+    notes: identical(notes, _unchanged) ? visit.notes : notes as String?,
     status: status ?? visit.status,
     createdAt: visit.createdAt,
     updatedAt: updatedAt ?? visit.updatedAt,

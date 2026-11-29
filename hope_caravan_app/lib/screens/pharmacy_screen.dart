@@ -5,6 +5,7 @@ import '../algorithms/pharmacy_forecast.dart';
 import '../clinical/catalog.dart';
 import '../state/app_controller.dart';
 import '../theme/hope_theme.dart';
+import '../widgets/hope_chrome.dart';
 import '../widgets/hope_widgets.dart';
 
 class PharmacyScreen extends StatelessWidget {
@@ -14,7 +15,11 @@ class PharmacyScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.watch<AppController>();
     final forecasts = app.stockForecasts();
-    return ListView(
+    return ModuleFrame(
+      titleEn: 'Pharmacy',
+      titleAr: 'الصيدلية',
+      child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
         if ((app.bannerEn ?? '').isNotEmpty) HopeBanner(text: bannerText(app), onClose: app.clearBanner),
@@ -25,6 +30,7 @@ class PharmacyScreen extends StatelessWidget {
         SectionTitle(app.tr('Stock and forecast', 'المخزون والتوقع')),
         for (final item in forecasts) _StockTile(item: item),
       ],
+    ),
     );
   }
 }

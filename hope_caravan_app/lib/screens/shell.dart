@@ -5,6 +5,8 @@ import '../clinical/catalog.dart';
 import '../state/app_controller.dart';
 import '../theme/hope_theme.dart';
 import '../widgets/hope_widgets.dart';
+import '../widgets/hope_chrome.dart';
+import 'browse_screens.dart';
 import 'dashboard_screen.dart';
 import 'directives_screen.dart';
 import 'finance_screen.dart';
@@ -41,88 +43,6 @@ class AppShell extends StatelessWidget {
     final wide = MediaQuery.sizeOf(context).width >= 1080;
     final body = _body(app);
     return Scaffold(
-      appBar: AppBar(
-        titleSpacing: 12,
-        title: Row(
-          children: [
-            HopeLogo(height: 42, bytes: app.customLogoBytes),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                app.brandName,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
-              ),
-            ),
-          ],
-        ),
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(3),
-          child: ColoredBox(color: Theme.of(context).colorScheme.primary, child: const SizedBox(height: 3)),
-        ),
-        actions: [
-          if (app.canSwitchSite)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: DropdownButton<String>(
-                value: app.workingSite,
-                underline: const SizedBox.shrink(),
-                items: [
-                  DropdownMenuItem(value: 'All', child: Text(app.tr('All sites', 'كل المواقع'))),
-                  for (final site in app.operationalSites)
-                    DropdownMenuItem(value: site.id, child: Text(site.label(app.arabic))),
-                ],
-                onChanged: (value) {
-                  if (value != null) app.setSite(value);
-                },
-              ),
-            ),
-          if (!app.canSwitchSite)
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                child: Text(
-                  app.siteLabel(app.workingSite),
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-              ),
-            ),
-          IconButton(
-            tooltip: app.arabic ? 'English' : 'العربية',
-            onPressed: app.toggleLanguage,
-            icon: Text(app.arabic ? 'EN' : 'ع', style: const TextStyle(fontWeight: FontWeight.w800)),
-          ),
-          IconButton(
-            key: const Key('open-sync-settings'),
-            tooltip: app.tr('Sync', 'مزامنة'),
-            onPressed: () => showSyncSettingsDialog(context),
-            icon: Badge(
-              isLabelVisible: (app.snapshot?.pendingSync ?? 0) > 0,
-              label: Text('${app.snapshot?.pendingSync ?? 0}'),
-              child: Icon(app.syncState == 'offline' ? Icons.cloud_off_outlined : Icons.cloud_sync_outlined),
-            ),
-          ),
-          if (app.can('settings'))
-            IconButton(
-              key: const Key('open-system-settings'),
-              tooltip: app.tr('System settings', 'إعدادات النظام'),
-              onPressed: () => app.openSettings(),
-              icon: const Icon(Icons.tune),
-            ),
-          IconButton(
-            tooltip: app.tr('About', 'عن النظام'),
-            onPressed: () => _about(context, app),
-            icon: const Icon(Icons.info_outline),
-          ),
-          IconButton(
-            tooltip: app.tr('Sign out', 'خروج'),
-            onPressed: app.logout,
-            icon: const Icon(Icons.logout),
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
-      drawer: wide ? null : Drawer(child: _nav(context, app, closeDrawer: true)),
       body: wide
           ? Row(
               children: [
@@ -131,6 +51,18 @@ class AppShell extends StatelessWidget {
               ],
             )
           : body,
+      bottomNavigationBar: wide
+          ? null
+          : NavigationBar(
+              selectedIndex: app.shellTab,
+              onDestinationSelected: app.selectShellTab,
+              destinations: [
+                NavigationDestination(icon: const Icon(Icons.space_dashboard_rounded), label: app.tr('Dashboard', 'لوحة التحكم')),
+                NavigationDestination(icon: const Icon(Icons.people_alt_outlined), label: app.tr('Patients', 'المرضى')),
+                NavigationDestination(icon: const Icon(Icons.inventory_2_outlined), label: app.tr('Inventory', 'المخزون')),
+                NavigationDestination(icon: const Icon(Icons.more_horiz), label: app.tr('More', 'المزيد')),
+              ],
+            ),
     );
   }
 
@@ -151,6 +83,10 @@ class AppShell extends StatelessWidget {
       'directives' => const DirectivesScreen(),
       'medical-reports' => const MedicalReportScreen(),
       'settings' => const SystemSettingsScreen(),
+      'referrals' => const ReferralsScreen(),
+      'patients' => const PatientDirectoryScreen(),
+      'inventory' => const StockGlanceScreen(),
+      'more' => const MoreScreen(),
       _ => const DashboardScreen(),
     };
   }
@@ -227,6 +163,35 @@ class AppShell extends StatelessWidget {
               ],
             ),
           ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.refresh),
+            title: Text(app.tr('Refresh', 'تحديث')),
+            onTap: () => runHopeRefresh(context),
+          ),
+          ListTile(
+            key: const Key('open-sync-settings'),
+            leading: const Icon(Icons.cloud_sync_outlined),
+            title: Text(app.tr('Sync', 'مزامنة')),
+            onTap: () => showSyncSettingsDialog(context),
+          ),
+          ListTile(
+            leading: const Icon(Icons.language),
+            title: Text(app.arabic ? 'English' : 'العربية'),
+            onTap: app.toggleLanguage,
+          ),
+          if (app.can('settings'))
+            ListTile(
+              key: const Key('open-system-settings'),
+              leading: const Icon(Icons.tune),
+              title: Text(app.tr('System settings', 'إعدادات النظام')),
+              onTap: () => app.openSettings(),
+            ),
+          ListTile(
+            leading: const Icon(Icons.logout),
+            title: Text(app.tr('Sign out', 'خروج')),
+            onTap: app.logout,
+          ),
         ],
       ),
     );
@@ -239,21 +204,4 @@ class AppShell extends StatelessWidget {
     return app.user?.role ?? '';
   }
 
-  void _about(BuildContext context, AppController app) {
-    showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(app.brandName),
-        content: Text(
-          app.tr(
-            '${app.brandingOrganization.name(false)}\nHOPE Caravan System V1.2\nEng. Fath Al-Rahman Gamareldin\nIDH Organization / Hajana\nTawila, El Fasher, El Geneina, Zalingei, Nyala\n+249 99 599 0007\nFtoohhaja35@gmail.com',
-            '${app.brandingOrganization.name(true)}\nنظام قافلة الأمل الطبية — الإصدار 1.2\nم. فتح الرحمن قمرالدين\nمنظمة IDH / هجانة\nطويلة، الفاشر، الجنينة، زالنجي، نيالا\n+249 99 599 0007\nFtoohhaja35@gmail.com',
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(app.tr('Close', 'إغلاق'))),
-        ],
-      ),
-    );
-  }
 }

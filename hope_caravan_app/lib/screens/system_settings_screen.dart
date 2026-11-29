@@ -10,6 +10,7 @@ import '../models/records.dart';
 import '../models/settings.dart';
 import '../state/app_controller.dart';
 import '../theme/hope_theme.dart';
+import '../widgets/hope_chrome.dart';
 import 'finance_screen.dart';
 
 class SystemSettingsScreen extends StatelessWidget {
@@ -25,6 +26,11 @@ class SystemSettingsScreen extends StatelessWidget {
       initialIndex: initial,
       child: Column(
         children: [
+          HopeModuleHeader(
+            titleEn: 'System settings',
+            titleAr: 'إعدادات النظام',
+            onBack: () => app.openSection('dashboard'),
+          ),
           Material(
             color: Colors.white,
             child: TabBar(
@@ -40,7 +46,7 @@ class SystemSettingsScreen extends StatelessWidget {
             child: TabBarView(
               children: [
                 _ControlTab(),
-                FinancePanel(readOnly: false),
+                HopeRefresh(child: FinancePanel(readOnly: false)),
                 _PartnersTab(),
               ],
             ),
@@ -110,7 +116,9 @@ class _ControlTabState extends State<_ControlTab> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppController>();
-    return ListView(
+    return HopeRefresh(
+      child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
         Text(app.tr('Display name', 'اسم العرض'), style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -199,6 +207,7 @@ class _ControlTabState extends State<_ControlTab> {
         ),
         for (final user in app.snapshot?.users ?? const <AppUser>[]) _userTile(context, app, user),
       ],
+      ),
     );
   }
 
@@ -540,7 +549,9 @@ class _PartnersTab extends StatelessWidget {
     final app = context.watch<AppController>();
     final active = app.settings.activeOrganizationId;
     final known = app.organizations.any((org) => org.id == active) ? active : app.brandingOrganization.id;
-    return ListView(
+    return HopeRefresh(
+      child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
         Text(app.tr('Active organization on this device', 'المنظمة النشطة على هذا الجهاز'), style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -574,6 +585,7 @@ class _PartnersTab extends StatelessWidget {
         ),
         for (final org in app.organizations) _orgTile(context, app, org),
       ],
+      ),
     );
   }
 

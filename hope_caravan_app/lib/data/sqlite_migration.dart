@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import 'package:sqflite/sqflite.dart';
 
 import '../models/settings.dart';
+import '../security/seed_accounts.dart';
 
 /// Statements applied when a V1 device database opens as V2.
 ///
@@ -139,6 +142,53 @@ Future<void> applySqliteV2Upgrade(DatabaseExecutor db, {DateTime? now}) async {
   }
   await _rebuildUsersForDirectorRole(db);
   await _rebuildReferralsForEscalated(db);
+}
+
+/// Replaces the retired shared training password on seeded accounts only.
+///
+/// A row is updated when its current salt and hash still verify as the old
+/// training password and the username is one of the seeded accounts. Any
+/// other password, including one an admin already set, is left as it is.
+/// The new hash is also queued so a later pull cannot restore the old one.
+Future<int> applySqliteV3Upgrade(DatabaseExecutor db) async {
+  final rows = await db.query('users');
+  var changed = 0;
+  for (final row in rows) {
+    final username = row['username']?.toString() ?? '';
+    final salt = row['password_salt']?.toString() ?? '';
+    final hash = row['password_hash']?.toString() ?? '';
+    final next = replacementForRetiredAccount(username: username, salt: salt, hash: hash);
+    if (next == null) continue;
+    final id = row['id']?.toString() ?? '';
+    if (id.isEmpty) continue;
+    await db.update(
+      'users',
+      {'password_hash': next.hash, 'password_salt': next.salt},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    final payload = Map<String, Object?>.from(row);
+    payload['password_hash'] = next.hash;
+    payload['password_salt'] = next.salt;
+    await db.insert(
+      'sync_queue',
+      {
+        'id': 'SYNC-PWD-$id',
+        'table_name': 'users',
+        'record_id': id,
+        'operation': 'UPDATE',
+        'payload': jsonEncode(payload),
+        'created_at': DateTime.now().toUtc().toIso8601String(),
+        'synced_at': null,
+        'status': 'pending',
+        'retry_count': 0,
+        'last_error': null,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    changed++;
+  }
+  return changed;
 }
 
 Future<void> _rebuildUsersForDirectorRole(DatabaseExecutor db) async {

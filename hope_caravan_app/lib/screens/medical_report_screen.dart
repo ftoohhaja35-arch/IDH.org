@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../models/medical.dart';
 import '../reports/donor_analytics.dart';
 import '../state/app_controller.dart';
+import '../widgets/hope_chrome.dart';
 
 class MedicalReportScreen extends StatefulWidget {
   const MedicalReportScreen({super.key});
@@ -40,7 +41,11 @@ class _MedicalReportScreenState extends State<MedicalReportScreen> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppController>();
-    return ListView(
+    return ModuleFrame(
+      titleEn: 'Medical report',
+      titleAr: 'التقرير الطبي',
+      child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
         Text(app.tr('Medical situation report', 'تقرير الوضع الطبي'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
@@ -78,6 +83,7 @@ class _MedicalReportScreenState extends State<MedicalReportScreen> {
             onTap: () => _load(report),
           ),
       ],
+    ),
     );
   }
 

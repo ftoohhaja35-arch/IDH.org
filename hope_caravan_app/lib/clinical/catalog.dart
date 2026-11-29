@@ -133,8 +133,9 @@ const kDangerSigns = <NamedId>[
 const kLabTests = <LabTestDef>[
   LabTestDef('Malaria', 'Malaria RDT', 'فحص ملاريا', 'RDT', true),
   LabTestDef('Hemoglobin', 'Hemoglobin', 'هيموغلوبين', 'g/dL', false),
-  LabTestDef('Blood Sugar', 'Blood sugar', 'سكر الدم', 'mg/dL', false),
-  LabTestDef('Urine', 'Urine dipstick', 'بول', 'dipstick', true),
+  LabTestDef('Blood Sugar', 'Blood glucose', 'سكر الدم', 'mg/dL', false),
+  LabTestDef('Urine', 'Urinalysis', 'تحليل البول', 'dipstick', true),
+  LabTestDef('Cholera', 'Cholera / stool RDT', 'كوليرا / فحص البراز', 'RDT', true),
 ];
 
 const kExtraHospitals = <String>[
@@ -204,8 +205,30 @@ bool roleCan(String? role, String area) {
     'Doctor': ['dashboard', 'register', 'clinic', 'lab', 'nutrition', 'reports', 'referrals'],
     'Nurse': ['dashboard', 'register', 'nutrition', 'reports'],
     'Pharmacist': ['dashboard', 'pharmacy', 'reports'],
-    'Lab': ['dashboard', 'lab', 'reports'],
+    'Lab': ['dashboard', 'lab', 'reports', 'directives'],
     'Viewer': ['dashboard', 'reports'],
   };
   return access[role]?.contains(area) ?? false;
+}
+
+/// What the shell opens before a settings module toggle hides it.
+///
+/// Directives are visible to every working role. Finance stays with admin,
+/// the medical director, and the read-only viewer. Viewers cannot open a
+/// clinical module.
+bool shellAllows(String? role, String area) {
+  if (role == null || role.isEmpty) return false;
+  if (area == 'settings') return role == 'Admin';
+  if (area == 'finance') {
+    return role == 'Admin' || role == 'Viewer' || role == 'MedicalDirector';
+  }
+  if (area == 'directives') return role != 'Viewer';
+  if (area == 'medical-reports') return role == 'Admin' || role == 'MedicalDirector';
+  return roleCan(role, area);
+}
+
+/// Recording, starting, and completing lab work. Doctors order and read
+/// results from the clinic; they do not run the bench.
+bool roleCanManageLab(String? role) {
+  return role == 'Admin' || role == 'MedicalDirector' || role == 'Lab';
 }

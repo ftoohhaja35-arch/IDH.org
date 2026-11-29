@@ -23,7 +23,7 @@ class SqliteStore implements HopeStore {
     final path = p.join(dir, 'hope_hcs.db');
     _db = await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
@@ -42,6 +42,9 @@ class SqliteStore implements HopeStore {
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await applySqliteV2Upgrade(db);
+        }
+        if (oldVersion < 3) {
+          await applySqliteV3Upgrade(db);
         }
       },
     );

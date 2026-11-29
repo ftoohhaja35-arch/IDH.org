@@ -5,7 +5,6 @@ import 'package:hope_caravan_app/data/memory_store.dart';
 import 'package:hope_caravan_app/data/repository.dart';
 import 'package:hope_caravan_app/data/sql_script.dart';
 import 'package:hope_caravan_app/models/records.dart';
-import 'package:hope_caravan_app/security/password.dart';
 
 void main() {
   test('sqlite script keeps trigger bodies in one statement', () {
@@ -21,7 +20,8 @@ void main() {
     final repo = HopeRepository(MemoryStore(), now: () => DateTime(2026, 11, 29, 9));
     await repo.init();
 
-    final doctor = await repo.login(site: 'El Fasher', role: 'Doctor', password: kDemoPassword);
+    await repo.resetUserPassword(id: 'user-doctor-fsr', password: 'Test#Doctor1');
+    final doctor = await repo.login(site: 'El Fasher', role: 'Doctor', password: 'Test#Doctor1');
     expect(doctor, isNotNull);
     expect(await repo.login(site: 'El Fasher', role: 'Doctor', password: 'nope'), isNull);
 

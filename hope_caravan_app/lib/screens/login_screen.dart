@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 
 import '../clinical/catalog.dart';
 import '../models/settings.dart';
-import '../security/password.dart';
 import '../state/app_controller.dart';
 import '../theme/hope_theme.dart';
 import '../widgets/hope_widgets.dart';
@@ -153,7 +152,10 @@ class _LoginScreenState extends State<LoginScreen> {
                         ],
                         const SizedBox(height: 8),
                         Text(
-                          app.tr('Training password: $kDemoPassword', 'كلمة سر التدريب: $kDemoPassword'),
+                          app.tr(
+                            'Each account has its own password. An admin can reset it in System settings.',
+                            'لكل حساب كلمة سر خاصة. المدير يعيد تعيينها من إعدادات النظام.',
+                          ),
                           style: const TextStyle(color: HopeColors.muted, fontSize: 12),
                         ),
                       ],

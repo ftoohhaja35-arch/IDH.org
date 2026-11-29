@@ -71,9 +71,7 @@ Training sign-in, any site:
 | Viewer | Dashboard, donor drill-down, and reports only |
 | General Medical Director | All sites: clinic, pharmacy, lab, nutrition, referrals, directives, medical reports |
 
-Password for every training account: `Hope@2026`
-
-Change that password before a phone leaves the training room.
+Each account has its own password. Passwords are issued to the team separately and are not printed in this repository. An admin can reset any password from System settings. Change them again before a phone leaves the office.
 
 ### Supabase
 
@@ -112,7 +110,7 @@ cd docs
 python3 -m http.server 8765
 ```
 
-Open `http://127.0.0.1:8765/`. Password `Hope@2026`.
+Open `http://127.0.0.1:8765/`. The browser preview is a local mock; live passwords are per account.
 
 ### Layout
 
@@ -151,7 +149,7 @@ flutter test
 flutter build apk
 ```
 
-الدخول للتدريب: اختر الموقع والدور، وكلمة السر `Hope@2026`. غيّرها قبل أن يخرج الجهاز من التدريب.
+الدخول: اختر الموقع والدور. لكل حساب كلمة سر خاصة لا تُطبع في هذا المستودع. المدير يعيد تعيينها من إعدادات النظام، ويُفضَّل تغييرها قبل خروج الجهاز من المكتب.
 
 ### سوبابيس
 

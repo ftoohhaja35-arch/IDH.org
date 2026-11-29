@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/medical.dart';
 import '../state/app_controller.dart';
+import '../widgets/hope_chrome.dart';
 
 class DirectivesScreen extends StatelessWidget {
   const DirectivesScreen({super.key});
@@ -11,7 +12,11 @@ class DirectivesScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.watch<AppController>();
     final rows = app.directivesForCurrentUser();
-    return ListView(
+    return ModuleFrame(
+      titleEn: 'Directives',
+      titleAr: 'التوجيهات',
+      child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
         Text(app.tr('Medical directives', 'التوجيهات الطبية'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
@@ -26,6 +31,7 @@ class DirectivesScreen extends StatelessWidget {
         if (rows.isEmpty) Text(app.tr('No directives for you.', 'لا توجد توجيهات لك.')),
         for (final row in rows) _tile(context, app, row),
       ],
+    ),
     );
   }
 

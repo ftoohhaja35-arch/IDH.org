@@ -5,7 +5,9 @@ import '../algorithms/clinical_decision_support.dart';
 import '../clinical/catalog.dart';
 import '../models/records.dart';
 import '../state/app_controller.dart';
+import '../clinical/lab_workflow.dart';
 import '../theme/hope_theme.dart';
+import '../widgets/hope_chrome.dart';
 import '../widgets/hope_widgets.dart';
 
 class DoctorScreen extends StatelessWidget {
@@ -18,19 +20,37 @@ class DoctorScreen extends StatelessWidget {
     final wide = MediaQuery.sizeOf(context).width >= 1000;
     final queuePane = _Queue(app: app, queue: queue);
     final detail = app.openVisitId == null
-        ? Center(child: Text(app.tr('Choose a patient from the queue.', 'اختر مريضاً من قائمة الانتظار.')))
-        : ConsultationPane(visitId: app.openVisitId!);
-    if (wide) {
-      return Row(
-        children: [
-          SizedBox(width: 340, child: queuePane),
-          const VerticalDivider(width: 1),
-          Expanded(child: detail),
-        ],
-      );
-    }
-    if (app.openVisitId != null) return detail;
-    return queuePane;
+        ? ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            children: [
+              const SizedBox(height: 80),
+              Center(child: Text(app.tr('Choose a patient from the queue.', 'اختر مريضاً من قائمة الانتظار.'))),
+            ],
+          )
+        : ConsultationPane(visitId: app.openVisitId!, showHeader: !wide);
+    final refreshedQueue = HopeRefresh(child: queuePane);
+    final clinic = Column(
+      children: [
+        HopeModuleHeader(
+          titleEn: 'Clinic',
+          titleAr: 'العيادة',
+          onBack: () => app.openSection('dashboard'),
+        ),
+        Expanded(
+          child: wide
+              ? Row(
+                  children: [
+                    SizedBox(width: 340, child: refreshedQueue),
+                    const VerticalDivider(width: 1),
+                    Expanded(child: detail),
+                  ],
+                )
+              : refreshedQueue,
+        ),
+      ],
+    );
+    if (!wide && app.openVisitId != null) return detail;
+    return clinic;
   }
 }
 
@@ -42,6 +62,7 @@ class _Queue extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(12),
       children: [
         SectionTitle(app.tr('Queue by urgency', 'الترتيب حسب الخطورة')),
@@ -108,8 +129,9 @@ class _QueueTile extends StatelessWidget {
 }
 
 class ConsultationPane extends StatefulWidget {
-  const ConsultationPane({super.key, required this.visitId});
+  const ConsultationPane({super.key, required this.visitId, this.showHeader = true});
   final String visitId;
+  final bool showHeader;
 
   @override
   State<ConsultationPane> createState() => _ConsultationPaneState();
@@ -119,6 +141,8 @@ class _ConsultationPaneState extends State<ConsultationPane> {
   final _treatment = TextEditingController();
   final _notes = TextEditingController();
   final _reason = TextEditingController();
+  final _hr = TextEditingController();
+  final _spo2 = TextEditingController();
   String? _icd;
   List<String> _symptoms = [];
   List<String> _danger = [];
@@ -155,7 +179,10 @@ class _ConsultationPaneState extends State<ConsultationPane> {
     _labs = visit.labRequests.map((req) => req.testType).toList();
     _lines = [...visit.prescriptions];
     _treatment.text = visit.treatment ?? '';
-    _notes.text = visit.notes ?? '';
+    final vitals = splitVitals(visit.notes);
+    _notes.text = vitals.notes;
+    _hr.text = vitals.heartRate?.toString() ?? '';
+    _spo2.text = vitals.spo2?.toString() ?? '';
     final referral = app.referrals.where((row) => row.visitId == visit.id && row.status != 'Completed');
     _refer = referral.isNotEmpty;
     _reason.text = referral.isEmpty ? '' : referral.first.reason;
@@ -172,6 +199,8 @@ class _ConsultationPaneState extends State<ConsultationPane> {
     _treatment.dispose();
     _notes.dispose();
     _reason.dispose();
+    _hr.dispose();
+    _spo2.dispose();
     super.dispose();
   }
 
@@ -198,36 +227,73 @@ class _ConsultationPaneState extends State<ConsultationPane> {
       ],
     ));
     final previous = app.visitsForPatient(visit.patientId).where((row) => row.id != visit.id && (row.diagnosis ?? '').isNotEmpty).take(3);
-    return ListView(
+    final febrile = (visit.temperature ?? 0) >= 38;
+    final body = ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
-        Row(
-          children: [
-            IconButton(onPressed: () => app.openVisit(null), icon: const Icon(Icons.arrow_back)),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(patient?.displayName(app.arabic) ?? '', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-                  Text('${patient?.ageLabel(app.arabic) ?? ''} · ${patient?.gender ?? ''} · ${visit.id}'),
-                ],
-              ),
-            ),
-            TriageBadge(result: triage, arabic: app.arabic),
-          ],
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            'Patient: ${patient?.fullNameEn.isNotEmpty == true ? patient!.fullNameEn : patient?.fullName ?? ''} / المريض: ${patient?.fullName.isNotEmpty == true ? patient!.fullName : patient?.fullNameEn ?? ''}',
+            style: const TextStyle(fontWeight: FontWeight.w800),
+          ),
         ),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        Row(
           children: [
-            _vital(app.tr('Temp', 'حرارة'), visit.temperature?.toStringAsFixed(1) ?? '—'),
-            _vital(app.tr('BP', 'ضغط'), visit.bloodPressure ?? '—'),
-            _vital(app.tr('Wt', 'وزن'), visit.weight?.toString() ?? '—'),
-            _vital(app.tr('Ht', 'طول'), visit.height?.toString() ?? '—'),
-            _vital('MUAC', visit.muac?.toString() ?? '—'),
+            VitalTile(
+              label: app.tr('Temp / الحرارة', 'الحرارة'),
+              value: visit.temperature == null ? '—' : '${visit.temperature!.toStringAsFixed(1)}°C',
+              color: febrile ? HopeColors.red : HopeColors.blue,
+              tint: febrile ? const Color(0xFFFFEBEE) : const Color(0xFFE3F2FD),
+            ),
+            const SizedBox(width: 6),
+            VitalTile(
+              label: app.tr('HR / النبض', 'النبض'),
+              value: '',
+              color: HopeColors.blue,
+              tint: const Color(0xFFE3F2FD),
+              child: TextField(
+                controller: _hr,
+                textAlign: TextAlign.center,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(isDense: true, hintText: 'bpm', border: InputBorder.none, contentPadding: EdgeInsets.zero),
+              ),
+            ),
+            const SizedBox(width: 6),
+            VitalTile(
+              label: app.tr('SpO2 / الأكسجين', 'الأكسجين'),
+              value: '',
+              color: HopeColors.greenDark,
+              tint: const Color(0xFFE8F5E9),
+              child: TextField(
+                controller: _spo2,
+                textAlign: TextAlign.center,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(isDense: true, hintText: '%', border: InputBorder.none, contentPadding: EdgeInsets.zero),
+              ),
+            ),
+            const SizedBox(width: 6),
+            VitalTile(
+              label: app.tr('Weight / الوزن', 'الوزن'),
+              value: visit.weight == null ? '—' : '${visit.weight} kg',
+              color: HopeColors.blue,
+              tint: const Color(0xFFE3F2FD),
+            ),
           ],
         ),
+        const SizedBox(height: 6),
+        Text(
+          'BP ${visit.bloodPressure ?? '—'} · MUAC ${visit.muac ?? '—'} · ${app.tr('Height', 'الطول')} ${visit.height ?? '—'}',
+          style: const TextStyle(color: HopeColors.muted),
+        ),
+        Align(alignment: AlignmentDirectional.centerEnd, child: TriageBadge(result: triage, arabic: app.arabic)),
         if (previous.isNotEmpty) ...[
           const SizedBox(height: 8),
           Text(
@@ -259,18 +325,8 @@ class _ConsultationPaneState extends State<ConsultationPane> {
               ),
           ],
         ),
-        SectionTitle(app.tr('Diagnosis', 'التشخيص')),
-        Wrap(
-          spacing: 6,
-          children: [
-            for (final item in kDiagnoses)
-              ChoiceChip(
-                label: Text(app.arabic ? item.ar : item.en),
-                selected: _icd == item.icd10,
-                onSelected: (_) => setState(() => _icd = item.icd10),
-              ),
-          ],
-        ),
+        SectionTitle(app.tr('Diagnosis / التشخيص', 'التشخيص')),
+        for (final item in kDiagnoses) _diagnosisRow(item),
         SectionTitle(app.tr('Clinical suggestions', 'اقتراحات سريرية')),
         Text(app.arabic ? kCdsDisclaimerAr : kCdsDisclaimerEn, style: const TextStyle(color: HopeColors.muted, fontSize: 12)),
         const SizedBox(height: 6),
@@ -301,19 +357,33 @@ class _ConsultationPaneState extends State<ConsultationPane> {
         TextField(controller: _treatment, maxLines: 4, decoration: InputDecoration(hintText: app.tr('Treatment and advice', 'العلاج والنصيحة'))),
         const SizedBox(height: 8),
         TextField(controller: _notes, maxLines: 2, decoration: InputDecoration(hintText: app.tr('Notes', 'ملاحظات'))),
-        SectionTitle(app.tr('Prescription', 'الوصفة')),
-        for (var i = 0; i < _lines.length; i++)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(drugLabel(_lines[i].drugName, app.arabic)),
-            subtitle: Text('${_lines[i].dose} · ${_lines[i].quantity}'),
-            trailing: _lines[i].dispensed
-                ? Text(app.tr('Dispensed', 'صُرف'))
-                : IconButton(onPressed: () => setState(() => _lines.removeAt(i)), icon: const Icon(Icons.close)),
+        SectionTitle(app.tr('Prescription / الوصفة الطبية', 'الوصفة الطبية')),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            border: Border.all(color: HopeColors.line),
+            borderRadius: BorderRadius.circular(16),
           ),
-        _AddMedicine(
-          site: visit.site,
-          onAdd: (line) => setState(() => _lines.add(line)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (_lines.isEmpty) Text(app.tr('No medicines yet.', 'لا توجد أدوية بعد.')),
+              for (var i = 0; i < _lines.length; i++)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(drugLabel(_lines[i].drugName, app.arabic)),
+                  subtitle: Text('${_lines[i].dose} · ${_lines[i].quantity}'),
+                  trailing: _lines[i].dispensed
+                      ? Text(app.tr('Dispensed', 'صُرف'))
+                      : IconButton(onPressed: () => setState(() => _lines.removeAt(i)), icon: const Icon(Icons.close)),
+                ),
+              _AddMedicine(
+                site: visit.site,
+                onAdd: (line) => setState(() => _lines.add(line)),
+              ),
+            ],
+          ),
         ),
         SectionTitle(app.tr('Laboratory', 'المختبر')),
         Wrap(
@@ -351,15 +421,65 @@ class _ConsultationPaneState extends State<ConsultationPane> {
           TextField(controller: _reason, decoration: InputDecoration(labelText: app.tr('Reason', 'السبب'))),
         ],
         ],
-        const SizedBox(height: 16),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton(
-            onPressed: () => _save(app, visit),
-            child: Text(app.tr('Send to pharmacy + laboratory', 'إرسال للصيدلية + المختبر')),
-          ),
+        const SizedBox(height: 8),
+        Text(
+          app.tr('Lab orders and the referral below are sent with this visit.', 'طلبات المختبر والإحالة أدناه تُرسل مع هذه الزيارة.'),
+          style: const TextStyle(color: HopeColors.muted),
+        ),
+        const SizedBox(height: 12),
+        HopePillButton(
+          label: app.tr('Send to Pharmacy / إرسال إلى الصيدلية', 'إرسال إلى الصيدلية'),
+          color: Theme.of(context).colorScheme.secondary,
+          icon: Icons.arrow_forward,
+          onPressed: () => _save(app, visit),
         ),
       ],
+    );
+    if (!widget.showHeader) return HopeRefresh(child: body);
+    return Column(
+      children: [
+        HopeModuleHeader(
+          titleEn: 'Doctor',
+          titleAr: 'الطبيب',
+          onBack: () => app.openVisit(null),
+        ),
+        Expanded(child: HopeRefresh(child: body)),
+      ],
+    );
+  }
+
+  Widget _diagnosisRow(DiagnosisOption item) {
+    final selected = _icd == item.icd10;
+    final color = Theme.of(context).colorScheme.primary;
+    final icon = switch (item.icd10) {
+      'B50.9' => Icons.bug_report_outlined,
+      'A09' => Icons.water_drop_outlined,
+      'J18.9' => Icons.air,
+      'E43' || 'E44.0' => Icons.monitor_weight_outlined,
+      _ => Icons.medical_information_outlined,
+    };
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => setState(() => _icd = item.icd10),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: selected ? color.withValues(alpha: 0.08) : Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: selected ? color : HopeColors.line),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, color: selected ? color : HopeColors.muted),
+              const SizedBox(width: 10),
+              Expanded(child: Text('${item.en} / ${item.ar}', style: const TextStyle(fontWeight: FontWeight.w700))),
+              if (selected) const Icon(Icons.check_circle, color: HopeColors.green),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -411,7 +531,7 @@ class _ConsultationPaneState extends State<ConsultationPane> {
       'icd10': _icd,
       'diagnosis': diagnosis?.en,
       'treatment': _treatment.text,
-      'notes': _notes.text,
+      'notes': composeVisitNotes(_notes.text, heartRate: int.tryParse(_hr.text.trim()), spo2: int.tryParse(_spo2.text.trim())),
       'symptoms': _symptoms,
       'danger': _danger,
       'lines': _lines,
@@ -421,10 +541,6 @@ class _ConsultationPaneState extends State<ConsultationPane> {
       'reason': _reason.text,
     });
     if (ok && mounted) app.openVisit(null);
-  }
-
-  Widget _vital(String label, String value) {
-    return Chip(label: Text('$label  $value'));
   }
 }
 

@@ -6,7 +6,6 @@ import 'package:hope_caravan_app/models/medical.dart';
 import 'package:hope_caravan_app/models/records.dart';
 import 'package:hope_caravan_app/models/settings.dart';
 import 'package:hope_caravan_app/reports/donor_analytics.dart';
-import 'package:hope_caravan_app/security/password.dart';
 
 void main() {
   test('MedicalDirector can supervise clinical modules and not system settings', () async {
@@ -25,7 +24,8 @@ void main() {
 
     final repo = HopeRepository(MemoryStore(), now: () => DateTime.utc(2026, 11, 29, 9));
     await repo.init();
-    final director = await repo.login(site: 'Nyala', role: 'MedicalDirector', password: kDemoPassword);
+    await repo.resetUserPassword(id: 'user-director', password: 'Test#Director1');
+    final director = await repo.login(site: 'Nyala', role: 'MedicalDirector', password: 'Test#Director1');
     expect(director, isNotNull);
     expect(director!.site, 'All');
     expect(director.fullName, 'د. المدير الطبي العام');

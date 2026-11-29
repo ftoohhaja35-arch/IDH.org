@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../state/app_controller.dart';
 import '../theme/hope_theme.dart';
+import '../widgets/hope_chrome.dart';
 import '../widgets/hope_widgets.dart';
 
 class NutritionScreen extends StatefulWidget {
@@ -35,7 +36,11 @@ class _NutritionScreenState extends State<NutritionScreen> {
       return patient?.isUnderFive ?? false;
     }).toList()
       ..sort((a, b) => b.visitDate.compareTo(a.visitDate));
-    return ListView(
+    return ModuleFrame(
+      titleEn: 'Nutrition',
+      titleAr: 'التغذية',
+      child: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
         if ((app.bannerEn ?? '').isNotEmpty) HopeBanner(text: bannerText(app), onClose: app.clearBanner),
@@ -88,6 +93,7 @@ class _NutritionScreenState extends State<NutritionScreen> {
         }))
           _NutritionTile(id: row.id),
       ],
+    ),
     );
   }
 }
