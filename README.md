@@ -56,8 +56,12 @@ flutter test
 Release APK:
 
 ```bash
-flutter build apk
+flutter build apk --release --target-platform android-arm64
 ```
+
+Every release must be signed with the **same** permanent HOPE keystore. A new debug certificate will not install over the previous app, and uninstalling wipes the on-device register.
+
+The keystore and its passwords are not in git. On the shared build machine they live next to each other as `hope-caravan-release.jks` and `key.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Gradle reads `hope_caravan_app/android/key.properties` (gitignored), then `HOPE_KEY_PROPERTIES`, then `/cursor/stores/bot/signing/key.properties` when that file is present. `storeFile` may be absolute, or a path next to the properties file. If none of those is set, the release build falls back to the debug key only so a local sideload still works. Do not commit `*.jks`, `*.keystore`, or `key.properties`.
 
 Training sign-in, any site:
 
