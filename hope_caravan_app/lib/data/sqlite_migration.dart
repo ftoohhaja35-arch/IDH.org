@@ -197,7 +197,12 @@ Future<void> _rebuildUsersForDirectorRole(DatabaseExecutor db) async {
   final sql = '${master.first['sql']}';
   if (sql.contains('MedicalDirector')) return;
   await db.execute('PRAGMA foreign_keys = OFF');
-  await db.execute('''
+  await _swapTableKeepingRows(
+    db,
+    source: 'users',
+    copy: 'users_v2',
+    archive: 'users_v1_archive',
+    createCopy: '''
 CREATE TABLE users_v2 (
   id TEXT PRIMARY KEY,
   full_name TEXT,
@@ -210,17 +215,18 @@ CREATE TABLE users_v2 (
   active INTEGER NOT NULL DEFAULT 1,
   organization_id TEXT
 )
-''');
-  await db.execute('''
+''',
+    insertCopy: '''
 INSERT INTO users_v2 (
   id, full_name, full_name_en, role, site, username, password_hash, password_salt, active, organization_id
 )
 SELECT id, full_name, full_name_en, role, site, username, password_hash, password_salt, active, organization_id
 FROM users
-''');
-  await db.execute('DROP TABLE users');
-  await db.execute('ALTER TABLE users_v2 RENAME TO users');
-  await db.execute('CREATE INDEX IF NOT EXISTS idx_users_org ON users (organization_id)');
+''',
+    indexes: const [
+      'CREATE INDEX IF NOT EXISTS idx_users_org ON users (organization_id)',
+    ],
+  );
   await db.execute('PRAGMA foreign_keys = ON');
 }
 
@@ -230,7 +236,12 @@ Future<void> _rebuildReferralsForEscalated(DatabaseExecutor db) async {
   final sql = '${master.first['sql']}';
   if (sql.contains('Escalated')) return;
   await db.execute('PRAGMA foreign_keys = OFF');
-  await db.execute('''
+  await _swapTableKeepingRows(
+    db,
+    source: 'referrals',
+    copy: 'referrals_v2',
+    archive: 'referrals_v1_archive',
+    createCopy: '''
 CREATE TABLE referrals_v2 (
   id TEXT PRIMARY KEY,
   visit_id TEXT REFERENCES visits(id),
@@ -240,14 +251,62 @@ CREATE TABLE referrals_v2 (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 )
-''');
-  await db.execute('''
+''',
+    insertCopy: '''
 INSERT INTO referrals_v2 (id, visit_id, hospital_name, reason, status, created_at, updated_at)
 SELECT id, visit_id, hospital_name, reason, status, created_at, updated_at FROM referrals
-''');
-  await db.execute('DROP TABLE referrals');
-  await db.execute('ALTER TABLE referrals_v2 RENAME TO referrals');
-  await db.execute('CREATE INDEX IF NOT EXISTS idx_referrals_visit ON referrals (visit_id)');
-  await db.execute('CREATE INDEX IF NOT EXISTS idx_referrals_status ON referrals (status)');
+''',
+    indexes: const [
+      'CREATE INDEX IF NOT EXISTS idx_referrals_visit ON referrals (visit_id)',
+      'CREATE INDEX IF NOT EXISTS idx_referrals_status ON referrals (status)',
+    ],
+  );
   await db.execute('PRAGMA foreign_keys = ON');
+}
+
+/// Copies [source] into a new table and renames the original to [archive].
+///
+/// The original table is never dropped. If the copy count does not match,
+/// the new table is removed and the original stays in place.
+Future<void> _swapTableKeepingRows(
+  DatabaseExecutor db, {
+  required String source,
+  required String copy,
+  required String archive,
+  required String createCopy,
+  required String insertCopy,
+  required List<String> indexes,
+}) async {
+  final before = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM $source')) ?? 0;
+  await db.execute(createCopy);
+  await db.execute(insertCopy);
+  final copied = Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM $copy')) ?? 0;
+  if (copied != before) {
+    await db.execute('DROP TABLE $copy');
+    throw StateError('Refusing to replace $source: copied $copied of $before rows');
+  }
+  final indexesOnSource = await db.rawQuery(
+    "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = ? AND name NOT LIKE 'sqlite_autoindex%'",
+    [source],
+  );
+  for (final row in indexesOnSource) {
+    final name = row['name']?.toString() ?? '';
+    if (name.isEmpty) continue;
+    await db.execute('DROP INDEX IF EXISTS "$name"');
+  }
+  final archiveExists = await db.rawQuery(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+    [archive],
+  );
+  if (archiveExists.isEmpty) {
+    await db.execute('ALTER TABLE $source RENAME TO $archive');
+  } else {
+    // A previous attempt already archived this table. Keep that archive and
+    // retire the live name only after the copy has been verified above.
+    await db.execute('ALTER TABLE $source RENAME TO ${archive}_prev');
+  }
+  await db.execute('ALTER TABLE $copy RENAME TO $source');
+  for (final statement in indexes) {
+    await db.execute(statement);
+  }
 }

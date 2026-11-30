@@ -44,5 +44,10 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
+# Release signing material. The permanent keystore is kept outside the repo.
+*.jks
+*.keystore
+**/key.properties
+
 # Widget Preview related
 .widget_preview/

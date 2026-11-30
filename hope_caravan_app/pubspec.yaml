@@ -1,7 +1,7 @@
 name: hope_caravan_app
 description: HOPE Medical Caravan — offline-first register for Darfur sites.
 publish_to: "none"
-version: 1.2.1+4
+version: 1.2.2+5
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -16,10 +16,13 @@ dependencies:
   hive_flutter: ^1.1.0
   http: ^1.2.2
   image_picker: ^1.1.2
+  file_picker: ^10.2.0
   path: ^1.9.0
+  path_provider: ^2.1.5
   pdf: ^3.11.1
   printing: ^5.13.4
   provider: ^6.1.2
+  share_plus: ^10.1.4
   qr_flutter: ^4.1.0
   shared_preferences: ^2.3.3
   sqflite: ^2.4.1

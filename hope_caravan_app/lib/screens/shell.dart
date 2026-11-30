@@ -46,7 +46,7 @@ class AppShell extends StatelessWidget {
       body: wide
           ? Row(
               children: [
-                SizedBox(width: 250, child: Material(color: Colors.white, child: _nav(context, app))),
+                SizedBox(width: 250, child: Material(color: Theme.of(context).colorScheme.surface, child: _nav(context, app))),
                 Expanded(child: body),
               ],
             )
@@ -67,7 +67,8 @@ class AppShell extends StatelessWidget {
   }
 
   Widget _body(AppController app) {
-    if (app.section != 'dashboard' && !app.can(app.section)) {
+    const alwaysOpen = {'dashboard', 'more', 'patients', 'inventory'};
+    if (!alwaysOpen.contains(app.section) && !app.can(app.section)) {
       return Center(
         child: Text(app.tr('This role cannot open that screen.', 'هذا الدور لا يفتح هذه الشاشة.')),
       );
@@ -140,7 +141,7 @@ class AppShell extends StatelessWidget {
                         label(item.$1),
                         style: TextStyle(
                           fontWeight: app.section == item.$1 ? FontWeight.w800 : FontWeight.w600,
-                          color: app.section == item.$1 ? Theme.of(context).colorScheme.primary : HopeColors.ink,
+                          color: app.section == item.$1 ? Theme.of(context).colorScheme.primary : hopeInk(context),
                         ),
                       ),
                       trailing: item.$1 == 'directives' && app.openDirectiveCount > 0

@@ -50,9 +50,9 @@ class KpiCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: hopeSurface(context),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: HopeColors.line),
+        border: Border.all(color: hopeLine(context)),
       ),
       child: Row(
         children: [
@@ -69,7 +69,7 @@ class KpiCard extends StatelessWidget {
               children: [
                 Text(value, style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: color, height: 1)),
                 const SizedBox(height: 4),
-                Text(label, style: const TextStyle(color: HopeColors.muted, fontWeight: FontWeight.w600)),
+                Text(label, style: TextStyle(color: hopeMuted(context), fontWeight: FontWeight.w600)),
               ],
             ),
           ),

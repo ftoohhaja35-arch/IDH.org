@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../algorithms/nutrition_algorithm.dart';
 import '../algorithms/triage_algorithm.dart';
 import '../clinical/catalog.dart';
+import '../clinical/lab_workflow.dart';
 import '../models/medical.dart';
 import '../models/records.dart';
 import '../models/settings.dart';
@@ -13,6 +14,9 @@ import 'hope_store.dart';
 import 'seed_data.dart';
 import 'sync_codec.dart';
 
+const kHopeBackupFormat = 'hope-caravan-backup';
+const kHopeBackupVersion = 1;
+
 class HopeRepository {
   HopeRepository(this.store, {DateTime Function()? now}) : _now = now ?? DateTime.now;
 
@@ -22,7 +26,11 @@ class HopeRepository {
   Future<void> init() async {
     await store.init();
     final users = await store.all('users');
-    if (users.isEmpty) {
+    final patients = await store.all('patients');
+    // Demo rows are inserted only into a blank register. A database that
+    // already has staff or patients — including one copied forward by an
+    // update — is never reseeded or overwritten.
+    if (users.isEmpty && patients.isEmpty) {
       await seedCaravan(store, now: _now());
     }
     await _ensureV12Defaults();
@@ -193,6 +201,89 @@ class HopeRepository {
       notes: notes,
     );
     return (patient: patient, visit: visit);
+  }
+
+  Future<Patient> updatePatient({
+    required String id,
+    required String fullName,
+    required String fullNameEn,
+    required String gender,
+    required String site,
+    int? age,
+    int? ageMonths,
+    String? phone,
+    String? photoUrl,
+    String? notes,
+  }) async {
+    final current = await _patient(id);
+    final name = fullName.trim();
+    final nameEn = fullNameEn.trim().isEmpty ? name : fullNameEn.trim();
+    if (name.length < 2 && nameEn.length < 2) throw HopeFailure('name');
+    if (gender != 'Male' && gender != 'Female') throw HopeFailure('gender');
+    await _requireSite(site);
+    final nextAge = age ?? (ageMonths != null ? ageMonths ~/ 12 : null);
+    if (nextAge == null && ageMonths == null) throw HopeFailure('age');
+    final now = _now();
+    final savedNameEn = nameEn.isEmpty ? name : nameEn;
+    final patient = Patient(
+      id: current.id,
+      qrCode: 'HCS|${current.id}|${savedNameEn.replaceAll('|', '/')}|$site',
+      fullName: name.isEmpty ? savedNameEn : name,
+      fullNameEn: savedNameEn,
+      age: nextAge,
+      ageMonths: ageMonths,
+      gender: gender,
+      phone: _blank(phone),
+      location: site,
+      campName: current.campName,
+      photoUrl: photoUrl == null ? current.photoUrl : _blank(photoUrl),
+      createdAt: current.createdAt,
+      createdBy: current.createdBy,
+      updatedAt: now,
+    );
+    await _save('patients', patient.toMap());
+    if (notes != null) {
+      final visits = (await store.all('visits')).map(VisitRec.fromMap).where((visit) => visit.patientId == id).toList()
+        ..sort((a, b) => (b.updatedAt ?? b.createdAt ?? DateTime(2000)).compareTo(a.updatedAt ?? a.createdAt ?? DateTime(2000)));
+      if (visits.isNotEmpty) {
+        final latest = visits.first;
+        final vitals = splitVitals(latest.notes);
+        final nextNotes = composeVisitNotes(notes, heartRate: vitals.heartRate, spo2: vitals.spo2);
+        await _save('visits', _copyVisit(latest, notes: nextNotes.isEmpty ? null : nextNotes, updatedAt: now).toMap());
+      }
+    }
+    return patient;
+  }
+
+  /// Removes a patient and the visits, labs, nutrition rows, referrals and
+  /// dispenses that point at them. Children go first so SQLite foreign keys
+  /// do not abort the delete. Each removal is queued for Supabase.
+  Future<void> deletePatient(String id) async {
+    await _patient(id);
+    final visitIds = (await store.all('visits'))
+        .map(VisitRec.fromMap)
+        .where((visit) => visit.patientId == id)
+        .map((visit) => visit.id)
+        .toSet();
+    Future<void> dropByVisit(String table) async {
+      final rows = await store.all(table);
+      for (final row in rows) {
+        final visitId = row['visit_id']?.toString();
+        final rowId = row['id']?.toString() ?? '';
+        if (visitId != null && visitIds.contains(visitId) && rowId.isNotEmpty) {
+          await _remove(table, rowId);
+        }
+      }
+    }
+
+    await dropByVisit('pharmacy_dispensing');
+    await dropByVisit('nutrition');
+    await dropByVisit('referrals');
+    await dropByVisit('lab_results');
+    for (final visitId in visitIds) {
+      await _remove('visits', visitId);
+    }
+    await _remove('patients', id);
   }
 
   Future<VisitRec> saveConsultation({
@@ -819,6 +910,114 @@ class HopeRepository {
         await _save('organizations', other.copyWith(isPrimary: false, updatedAt: _now()).toMap());
       }
     }
+  }
+
+  /// Deletes a partner organization. The built-in HOPE row is refused.
+  ///
+  /// Users and financial records that pointed at it are detached first, and
+  /// the device's active organization falls back to HOPE when it was the one
+  /// removed. The organization DELETE is queued after those updates.
+  Future<void> deleteOrganization(String id) async {
+    if (id == kHopeOrgId) throw HopeFailure('protected');
+    final rows = await store.all('organizations');
+    Organization? target;
+    for (final row in rows) {
+      if (row['id'] == id) target = Organization.fromMap(row);
+    }
+    if (target == null) throw HopeFailure('not_found');
+    final now = _now();
+    for (final account in (await store.all('users')).map(AppUser.fromMap)) {
+      if (account.organizationId != id) continue;
+      await _save(
+        'users',
+        AppUser(
+          id: account.id,
+          fullName: account.fullName,
+          fullNameEn: account.fullNameEn,
+          role: account.role,
+          site: account.site,
+          username: account.username,
+          passwordHash: account.passwordHash,
+          passwordSalt: account.passwordSalt,
+          active: account.active,
+        ).toMap(),
+      );
+    }
+    for (final record in (await store.all('financial_records')).map(FinancialRecord.fromMap)) {
+      if (record.organizationId != id) continue;
+      await _save(
+        'financial_records',
+        FinancialRecord(
+          id: record.id,
+          kind: record.kind,
+          category: record.category,
+          amount: record.amount,
+          currency: record.currency,
+          recordDate: record.recordDate,
+          site: record.site,
+          organizationId: null,
+          partnerName: record.partnerName,
+          referenceNo: record.referenceNo,
+          notes: record.notes,
+          createdAt: record.createdAt,
+          updatedAt: now,
+        ).toMap(),
+      );
+    }
+    final settings = await _readSettings();
+    if (settings.activeOrganizationId == id) {
+      await saveSettings(settings.copyWith(activeOrganizationId: kHopeOrgId));
+    }
+    await _remove('organizations', id);
+  }
+
+  /// Full on-device snapshot. Used by the admin backup. Nothing is deleted.
+  Future<Map<String, Object?>> exportBackup() async {
+    const tables = <String>[...kSyncTables, 'sync_queue', 'meta'];
+    final payload = <String, Object?>{};
+    for (final table in tables) {
+      payload[table] = await store.all(table);
+    }
+    return {
+      'format': kHopeBackupFormat,
+      'format_version': kHopeBackupVersion,
+      'exported_at': timestampIso(_now()),
+      'tables': payload,
+    };
+  }
+
+  /// Merges a backup into the live register.
+  ///
+  /// Rows already on the device are kept when they are newer or still waiting
+  /// to sync. Rows that exist only on the device are never deleted.
+  Future<int> mergeBackup(Map<String, Object?> backup) async {
+    if (backup['format'] != kHopeBackupFormat) throw HopeFailure('backup');
+    final rawTables = backup['tables'];
+    if (rawTables is! Map) throw HopeFailure('backup');
+    var applied = 0;
+    for (final table in kSyncTables) {
+      final rawRows = rawTables[table];
+      if (rawRows is! List) continue;
+      for (final item in rawRows) {
+        if (item is! Map) continue;
+        final row = item.map((key, value) => MapEntry(key.toString(), value));
+        final id = row['id']?.toString() ?? '';
+        if (id.isEmpty) continue;
+        final local = await findRow(table, id);
+        final pending = await hasUnsyncedChange(table, id);
+        final decision = decideRemoteApply(
+          tracksUpdatedAt: kTracksUpdatedAt.contains(table),
+          localExists: local != null,
+          pendingLocal: pending,
+          localUpdatedAt: parseTimestamp(local?['updated_at']),
+          remoteUpdatedAt: parseTimestamp(row['updated_at']),
+        );
+        if (decision == RemoteApply.keepLocal) continue;
+        await _save(table, mergeRemoteRow(table: table, remote: row, local: local));
+        applied++;
+      }
+    }
+    return applied;
   }
 
   Future<FinancialRecord> saveFinancial(FinancialRecord record) async {

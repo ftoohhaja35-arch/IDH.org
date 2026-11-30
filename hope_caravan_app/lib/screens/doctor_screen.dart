@@ -9,6 +9,7 @@ import '../clinical/lab_workflow.dart';
 import '../theme/hope_theme.dart';
 import '../widgets/hope_chrome.dart';
 import '../widgets/hope_widgets.dart';
+import 'patient_actions.dart';
 
 class DoctorScreen extends StatelessWidget {
   const DoctorScreen({super.key});
@@ -110,19 +111,25 @@ class _QueueTile extends StatelessWidget {
     final unacked = app.labsFor(visit.id).any((lab) => !lab.acknowledged);
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        onTap: () => app.openVisit(visit.id),
-        title: Text(patient?.displayName(app.arabic) ?? visit.patientId, style: const TextStyle(fontWeight: FontWeight.w800)),
-        subtitle: Text('${patient?.ageLabel(app.arabic) ?? ''} · ${visit.id}'),
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            TriageBadge(result: triage, arabic: app.arabic),
-            if (unacked)
-              Text(app.tr('New lab', 'مختبر جديد'), style: const TextStyle(color: HopeColors.blue, fontSize: 11, fontWeight: FontWeight.w700)),
-          ],
-        ),
+      child: Column(
+        children: [
+          ListTile(
+            onTap: () => app.openVisit(visit.id),
+            title: Text(patient?.displayName(app.arabic) ?? visit.patientId, style: const TextStyle(fontWeight: FontWeight.w800)),
+            subtitle: Text('${patient?.ageLabel(app.arabic) ?? ''} · ${visit.id}'),
+            trailing: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                TriageBadge(result: triage, arabic: app.arabic),
+                if (unacked)
+                  Text(app.tr('New lab', 'مختبر جديد'), style: const TextStyle(color: HopeColors.blue, fontSize: 11, fontWeight: FontWeight.w700)),
+              ],
+            ),
+          ),
+          if (patient != null) PatientCardActions(patient: patient),
+        ],
       ),
     );
   }
@@ -466,9 +473,9 @@ class _ConsultationPaneState extends State<ConsultationPane> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           decoration: BoxDecoration(
-            color: selected ? color.withValues(alpha: 0.08) : Colors.white,
+            color: selected ? color.withValues(alpha: 0.16) : hopeSurface(context),
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: selected ? color : HopeColors.line),
+            border: Border.all(color: selected ? color : hopeLine(context)),
           ),
           child: Row(
             children: [

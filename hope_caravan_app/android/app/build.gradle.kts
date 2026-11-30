@@ -7,21 +7,31 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Release signing uses a real keystore when one is configured. Otherwise the
-// release APK is signed with the Android debug keystore so it can be sideloaded
-// (an unsigned package is rejected by the package installer).
+// Release signing uses the permanent HOPE keystore when key.properties is
+// present. The debug keystore is only a sideload fallback when that file is
+// absent. A new random debug certificate will not install over a previous
+// release, so published builds must keep the same key.
 //
-// Environment variables (CI secrets or a local shell):
+// Looked up in order:
+//   android/key.properties                         (gitignored, Flutter layout)
+//   HOPE_KEY_PROPERTIES                             (path to a properties file)
+//   /cursor/stores/bot/signing/key.properties       (shared build machine)
+//
+// Environment variables override the file (CI secrets):
 //   ANDROID_KEYSTORE_PATH or KEYSTORE_PATH
 //   ANDROID_KEYSTORE_PASSWORD or KEYSTORE_PASSWORD
 //   ANDROID_KEY_ALIAS or KEY_ALIAS
 //   ANDROID_KEY_PASSWORD or KEY_PASSWORD
 //
-// Or android/key.properties (gitignored), the usual Flutter layout:
-//   storeFile, storePassword, keyAlias, keyPassword
+// key.properties keys: storeFile, storePassword, keyAlias, keyPassword
 val keystoreProperties = Properties()
-val keystorePropertiesFile = rootProject.file("key.properties")
-if (keystorePropertiesFile.exists()) {
+val keystorePropertiesFile = listOfNotNull(
+    rootProject.file("key.properties"),
+    System.getenv("HOPE_KEY_PROPERTIES")?.let { File(it) },
+    File("/cursor/stores/bot/signing/key.properties"),
+).firstOrNull { it.isFile }
+val keystorePropertiesDir = keystorePropertiesFile?.parentFile
+if (keystorePropertiesFile != null) {
     keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
 }
 
@@ -38,11 +48,13 @@ fun signingValue(propertyName: String, vararg envNames: String): String? {
 fun resolveStoreFile(path: String): File {
     val asGiven = File(path)
     if (asGiven.isAbsolute) return asGiven
+    val besideProperties = keystorePropertiesDir?.let { File(it, path) }
+    if (besideProperties != null && besideProperties.exists()) return besideProperties
     val fromApp = file(path)
     if (fromApp.exists()) return fromApp
     val fromAndroidRoot = rootProject.file(path)
     if (fromAndroidRoot.exists()) return fromAndroidRoot
-    return fromApp
+    return besideProperties ?: fromApp
 }
 
 val releaseStorePath = signingValue("storeFile", "ANDROID_KEYSTORE_PATH", "KEYSTORE_PATH")
@@ -89,6 +101,12 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            excludes += listOf(
+                "**/armeabi-v7a/**",
+                "**/x86/**",
+                "**/x86_64/**",
+                "**/armeabi/**",
+            )
         }
     }
 
@@ -115,6 +133,9 @@ android {
 
     buildTypes {
         release {
+            ndk {
+                abiFilters += listOf("arm64-v8a")
+            }
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {

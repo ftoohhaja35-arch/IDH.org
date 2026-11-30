@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keep the on-device register across Android backup and device transfer. -->
+<full-backup-content>
+    <include domain="file" path="hope_hcs.db"/>
+    <include domain="file" path="backups/"/>
+    <include domain="database" path="hope_hcs.db"/>
+    <include domain="database" path="."/>
+</full-backup-content>

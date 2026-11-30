@@ -26,6 +26,8 @@ class HopeApp extends StatelessWidget {
               primary: controller.brandPrimary,
               secondary: controller.brandSecondary,
             ),
+            darkTheme: HopeTheme.dark(),
+            themeMode: controller.themeMode,
             locale: Locale(controller.arabic ? 'ar' : 'en'),
             supportedLocales: const [Locale('ar'), Locale('en')],
             localizationsDelegates: const [
@@ -71,7 +73,6 @@ class _Splash extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const Scaffold(
-      backgroundColor: Colors.white,
       body: Center(child: CircularProgressIndicator()),
     );
   }

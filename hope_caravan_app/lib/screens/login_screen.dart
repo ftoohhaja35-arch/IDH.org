@@ -31,7 +31,6 @@ class _LoginScreenState extends State<LoginScreen> {
     final app = context.watch<AppController>();
     final wide = MediaQuery.sizeOf(context).width > 720;
     return Scaffold(
-      backgroundColor: Colors.white,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -74,7 +73,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     app.brandingOrganization.subtitle(app.arabic) ??
                         app.tr('Offline register for the Darfur caravan', 'سجل القافلة الطبية في دارفور — يعمل بدون إنترنت'),
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: HopeColors.muted, fontWeight: FontWeight.w600),
+                    style: TextStyle(color: hopeMuted(context), fontWeight: FontWeight.w600),
                   ),
                   if (app.brandingOrganization.showHopeCobrand && app.brandingOrganization.id != kHopeOrgId)
                     Padding(
@@ -89,9 +88,9 @@ class _LoginScreenState extends State<LoginScreen> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
-                      color: HopeColors.bg,
+                      color: hopeSurface(context),
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: HopeColors.line),
+                      border: Border.all(color: hopeLine(context)),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

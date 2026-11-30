@@ -11,6 +11,7 @@ import '../models/settings.dart';
 import '../state/app_controller.dart';
 import '../theme/hope_theme.dart';
 import '../widgets/hope_chrome.dart';
+import 'backup_actions.dart';
 import 'finance_screen.dart';
 
 class SystemSettingsScreen extends StatelessWidget {
@@ -121,6 +122,8 @@ class _ControlTabState extends State<_ControlTab> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
+        const HopeThemeSwitcher(),
+        const SizedBox(height: 16),
         Text(app.tr('Display name', 'اسم العرض'), style: const TextStyle(fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
         TextField(controller: _nameEn, decoration: InputDecoration(labelText: app.tr('English name', 'الاسم بالإنجليزية'))),
@@ -194,6 +197,8 @@ class _ControlTabState extends State<_ControlTab> {
         ),
         const SizedBox(height: 8),
         FilledButton(onPressed: () => _save(app), child: Text(app.tr('Save system control', 'حفظ التحكم العام'))),
+        const SizedBox(height: 20),
+        const BackupActions(),
         const SizedBox(height: 20),
         Text(app.tr('User management', 'إدارة المستخدمين'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
         const SizedBox(height: 8),
@@ -591,14 +596,57 @@ class _PartnersTab extends StatelessWidget {
 
   Widget _orgTile(BuildContext context, AppController app, Organization org) {
     final color = colorFromHex(org.primaryColor);
+    final builtIn = org.id == kHopeOrgId;
     return Card(
       child: ListTile(
         leading: CircleAvatar(backgroundColor: color, child: Text(org.shortCode.isEmpty ? '?' : org.shortCode.substring(0, 1), style: const TextStyle(color: Colors.white))),
         title: Text(org.name(app.arabic)),
-        subtitle: Text('${org.shortCode} · ${org.partnershipStatus}${org.isPrimary ? ' · ${app.tr('Primary', 'أساسية')}' : ''}'),
-        trailing: IconButton(onPressed: () => _edit(context, app, org), icon: const Icon(Icons.edit_outlined)),
+        subtitle: Text(
+          builtIn
+              ? '${org.shortCode} · ${org.partnershipStatus}\n${app.tr('Built-in HOPE organization. It cannot be deleted.', 'منظمة الأمل المدمجة. لا يمكن حذفها.')}'
+              : '${org.shortCode} · ${org.partnershipStatus}${org.isPrimary ? ' · ${app.tr('Primary', 'أساسية')}' : ''}',
+        ),
+        isThreeLine: builtIn,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(onPressed: () => _edit(context, app, org), icon: const Icon(Icons.edit_outlined)),
+            if (!builtIn)
+              IconButton(
+                key: Key('org-delete-${org.id}'),
+                tooltip: app.tr('Delete', 'حذف'),
+                onPressed: () => _confirmDeleteOrg(context, app, org),
+                icon: const Icon(Icons.delete_outline, color: HopeColors.red),
+              ),
+          ],
+        ),
       ),
     );
+  }
+
+  Future<void> _confirmDeleteOrg(BuildContext context, AppController app, Organization org) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(app.tr('Delete organization', 'حذف المنظمة')),
+        content: Text(
+          app.tr(
+            'Delete ${org.name(false)}? Staff and finance rows linked to it will be detached. If it is the active organization, HOPE becomes active.',
+            'حذف ${org.name(true)}؟ ستُفصل حسابات الموظفين والقيود المالية المرتبطة بها. إذا كانت المنظمة النشطة، تعود قافلة الأمل.',
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(app.tr('Cancel', 'إلغاء'))),
+          FilledButton(
+            key: const Key('confirm-delete-org'),
+            style: FilledButton.styleFrom(backgroundColor: HopeColors.red),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(app.tr('Delete', 'حذف')),
+          ),
+        ],
+      ),
+    );
+    if (yes == true) await app.deleteOrganization(org.id);
   }
 
   Future<void> _edit(BuildContext context, AppController app, Organization? existing) async {

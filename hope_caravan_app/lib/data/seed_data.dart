@@ -9,7 +9,30 @@ import 'hope_store.dart';
 /// Loads a realistic Darfur caravan dataset the first time the device database is empty.
 ///
 /// Dates are relative to [now] so "today" on the dashboard is the day the app is opened.
+final Map<String, Set<String>> _seedSeen = {};
+
+/// Inserts a seed row only when that id is not already stored.
+///
+/// Seed data must never replace a record the clinic has already written.
+Future<void> seedInsert(HopeStore store, String table, Map<String, Object?> row) async {
+  final seen = _seedSeen.putIfAbsent(table, () => <String>{});
+  if (seen.isEmpty) {
+    for (final existing in await store.all(table)) {
+      final existingId = existing['id']?.toString();
+      if (existingId != null && existingId.isNotEmpty) seen.add(existingId);
+    }
+  }
+  final id = row['id']?.toString() ?? '';
+  if (id.isNotEmpty && seen.contains(id)) return;
+  await store.upsert(table, row);
+  if (id.isNotEmpty) seen.add(id);
+}
+
 Future<void> seedCaravan(HopeStore store, {required DateTime now}) async {
+  _seedSeen.clear();
+  final users = await store.all('users');
+  final patients = await store.all('patients');
+  if (users.isNotEmpty || patients.isNotEmpty) return;
   final seq = _Seq();
   await _users(store);
   await _stock(store, now);
@@ -20,9 +43,9 @@ Future<void> seedCaravan(HopeStore store, {required DateTime now}) async {
   await _burn(store, now);
   for (final site in kSites) {
     final count = seq.patients[site.id] ?? 0;
-    await store.upsert('meta', {'id': 'seq-${site.code}', 'value': '$count'});
+    await seedInsert(store, 'meta', {'id': 'seq-${site.code}', 'value': '$count'});
   }
-  await store.upsert('meta', {'id': 'seed', 'value': '1'});
+  await seedInsert(store, 'meta', {'id': 'seed', 'value': '1'});
 }
 
 Future<void> _users(HopeStore store) async {
@@ -49,7 +72,7 @@ Future<void> _users(HopeStore store) async {
       passwordSalt: 'hcs-$username',
       active: true,
     );
-    await store.upsert('users', user.toMap());
+    await seedInsert(store, 'users', user.toMap());
   }
 
   await add(
@@ -158,7 +181,7 @@ Future<void> _stock(HopeStore store, DateTime now) async {
         batchNumber: 'HCS-2026-${drug.key}',
         updatedAt: now,
       );
-      await store.upsert('pharmacy_stock', item.toMap());
+      await seedInsert(store, 'pharmacy_stock', item.toMap());
     }
   }
 }
@@ -176,7 +199,7 @@ Future<void> _burn(HopeStore store, DateTime now) async {
       dispensedBy: _userId('Pharmacist', 'Tawila'),
       dispensedAt: when,
     );
-    await store.upsert('pharmacy_dispensing', row.toMap());
+    await seedInsert(store, 'pharmacy_dispensing', row.toMap());
   }
   for (final site in kSites) {
     final row = DispenseRec(
@@ -188,7 +211,7 @@ Future<void> _burn(HopeStore store, DateTime now) async {
       dispensedBy: _userId('Pharmacist', site.id),
       dispensedAt: DateTime(now.year, now.month, now.day, 11),
     );
-    await store.upsert('pharmacy_dispensing', row.toMap());
+    await seedInsert(store, 'pharmacy_dispensing', row.toMap());
   }
 }
 
@@ -348,7 +371,7 @@ Future<void> _siteDay(HopeStore store, SiteInfo site, DateTime now, _Seq seq) as
     notes: null,
     createdAt: DateTime(now.year, now.month, now.day, 10, 20),
   );
-  await store.upsert('lab_results', lab.toMap());
+  await seedInsert(store, 'lab_results', lab.toMap());
 
   final donePair = await _patientVisit(
     store,
@@ -383,7 +406,7 @@ Future<void> _siteDay(HopeStore store, SiteInfo site, DateTime now, _Seq seq) as
       ),
     ],
   );
-  await store.upsert(
+  await seedInsert(store, 
     'pharmacy_dispensing',
     DispenseRec(
       id: 'DISP-TODAY-${site.code}',
@@ -396,7 +419,7 @@ Future<void> _siteDay(HopeStore store, SiteInfo site, DateTime now, _Seq seq) as
     ).toMap(),
   );
 
-  await store.upsert(
+  await seedInsert(store, 
     'referrals',
     ReferralRec(
       id: 'REF-${site.code}-1',
@@ -595,7 +618,7 @@ Future<_Pair> _createPatientVisit(
     createdBy: _userId('Nurse', site),
     updatedAt: when,
   );
-  await store.upsert('patients', patient.toMap());
+  await seedInsert(store, 'patients', patient.toMap());
   final visit = await _visitOnly(
     store,
     seq,
@@ -685,7 +708,7 @@ Future<VisitRec> _visitOnly(
     createdAt: when,
     updatedAt: when,
   );
-  await store.upsert('visits', visit.toMap());
+  await seedInsert(store, 'visits', visit.toMap());
   if (age < 5 && (muac != null || (weight != null && height != null))) {
     final assessment = assessNutrition(
       muacCm: muac,
@@ -711,7 +734,7 @@ Future<VisitRec> _visitOnly(
       notes: assessment.notesEn.join(' '),
       createdAt: when,
     );
-    await store.upsert('nutrition', nutrition.toMap());
+    await seedInsert(store, 'nutrition', nutrition.toMap());
   }
   return visit;
 }
