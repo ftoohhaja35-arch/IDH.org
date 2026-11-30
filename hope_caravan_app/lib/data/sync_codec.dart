@@ -102,11 +102,17 @@ bool isRetryableQueueRow(Object? status, Object? retryCount) {
 bool queueBlocksPull(Object? status) =>
     status == 'pending' || status == 'error';
 
+bool _isDeleteOp(Map<String, Object?> row) =>
+    (row['operation']?.toString() ?? '').toUpperCase() == 'DELETE';
+
 List<Map<String, Object?>> orderSyncQueue(List<Map<String, Object?>> rows) {
   final copy = [...rows];
   copy.sort((a, b) {
-    final rank = syncRank('${a['table_name']}')
-        .compareTo(syncRank('${b['table_name']}'));
+    // Upserts follow dependency order (parent first). Deletes reverse it so
+    // a visit is gone before its patient, and a dispense before its visit.
+    final rank = _isDeleteOp(a) && _isDeleteOp(b)
+        ? syncRank('${b['table_name']}').compareTo(syncRank('${a['table_name']}'))
+        : syncRank('${a['table_name']}').compareTo(syncRank('${b['table_name']}'));
     if (rank != 0) return rank;
     final created = '${a['created_at']}'.compareTo('${b['created_at']}');
     if (created != 0) return created;

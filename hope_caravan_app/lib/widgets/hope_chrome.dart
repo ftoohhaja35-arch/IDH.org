@@ -1,9 +1,121 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
-import '../models/settings.dart';
+import '../clinical/catalog.dart';
 import '../state/app_controller.dart';
+import '../theme/hope_theme.dart';
 import 'hope_widgets.dart';
+
+/// Extra space so the last card never sits under the bottom navigation bar.
+const EdgeInsets kHopeScreenPadding = EdgeInsets.fromLTRB(16, 16, 16, 96);
+
+Future<void> confirmLogout(BuildContext context) async {
+  final app = context.read<AppController>();
+  final yes = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(app.tr('Log out', 'تسجيل الخروج')),
+      content: Text(app.tr('Sign out of this account?', 'هل تريد تسجيل الخروج من هذا الحساب؟')),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: Text(app.tr('Cancel', 'إلغاء'))),
+        FilledButton(
+          key: const Key('confirm-logout'),
+          style: FilledButton.styleFrom(backgroundColor: HopeColors.red),
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(app.tr('Log out', 'تسجيل الخروج')),
+        ),
+      ],
+    ),
+  );
+  if (yes == true) await app.logout();
+}
+
+class HopeThemeSwitcher extends StatelessWidget {
+  const HopeThemeSwitcher({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppController>();
+    final options = <(ThemeMode, String, String, IconData)>[
+      (ThemeMode.light, 'Light', 'فاتح', Icons.light_mode_outlined),
+      (ThemeMode.dark, 'Dark', 'داكن', Icons.dark_mode_outlined),
+      (ThemeMode.system, 'System', 'حسب النظام', Icons.brightness_auto),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(app.tr('Appearance', 'المظهر'), style: TextStyle(fontWeight: FontWeight.w800, color: hopeMuted(context))),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            for (var i = 0; i < options.length; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              Expanded(child: _themeOption(context, app, options[i])),
+            ],
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _themeOption(BuildContext context, AppController app, (ThemeMode, String, String, IconData) option) {
+    final selected = app.themeMode == option.$1;
+    final key = switch (option.$1) {
+      ThemeMode.light => 'theme-mode-light',
+      ThemeMode.dark => 'theme-mode-dark',
+      ThemeMode.system => 'theme-mode-system',
+    };
+    return Material(
+      key: Key(key),
+      color: selected ? Theme.of(context).colorScheme.primary : (hopeIsDark(context) ? HopeColors.navyField : const Color(0xFFE7EEF6)),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: () => app.setThemeMode(option.$1),
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+          child: Column(
+            children: [
+              Icon(option.$4, size: 18, color: selected ? Theme.of(context).colorScheme.onPrimary : hopeInk(context)),
+              const SizedBox(height: 4),
+              Text(
+                app.tr(option.$2, option.$3),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                  color: selected ? Theme.of(context).colorScheme.onPrimary : hopeInk(context),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class HopeHeaderShell extends StatelessWidget {
+  const HopeHeaderShell({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final brand = hopeHeaderColor(context.watch<AppController>().brandPrimary);
+    final top = Color.lerp(brand, Colors.black, 0.28) ?? brand;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [top, brand],
+        ),
+      ),
+      child: child,
+    );
+  }
+}
 
 Future<void> runHopeRefresh(BuildContext context) async {
   final app = context.read<AppController>();
@@ -50,9 +162,7 @@ class HopeModuleHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppController>();
-    final primary = Theme.of(context).colorScheme.primary;
-    return Material(
-      color: primary,
+    return HopeHeaderShell(
       child: SafeArea(
         bottom: false,
         child: Padding(
@@ -79,6 +189,12 @@ class HopeModuleHeader extends StatelessWidget {
                 ),
               ),
               IconButton(
+                key: const Key('appbar-logout'),
+                tooltip: app.tr('Log out', 'تسجيل الخروج'),
+                onPressed: () => confirmLogout(context),
+                icon: const Icon(Icons.logout, color: Colors.white),
+              ),
+              IconButton(
                 key: const Key('app-refresh'),
                 tooltip: app.tr('Refresh', 'تحديث'),
                 onPressed: () => runHopeRefresh(context),
@@ -98,18 +214,15 @@ class HopeDashboardHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppController>();
-    final primary = Theme.of(context).colorScheme.primary;
     final org = app.brandingOrganization;
     final title = app.arabic ? org.name(true) : org.name(false);
-    final subtitle = org.id == kHopeOrgId
-        ? (app.arabic ? 'نظام قافلة الأمل' : 'HOPE Caravan System')
-        : (app.arabic ? org.name(false) : org.name(true));
-    return Material(
-      color: primary,
+    final role = roleLabel(app.user?.role, app.arabic);
+    final site = app.siteLabel(app.workingSite);
+    return HopeHeaderShell(
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 6, 12),
+          padding: const EdgeInsets.fromLTRB(14, 10, 4, 12),
           child: Row(
             children: [
               Container(
@@ -125,11 +238,16 @@ class HopeDashboardHeader extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
-                    Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    Text('$role · $site', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white70, fontSize: 12)),
                   ],
                 ),
               ),
-              const Icon(Icons.location_on, color: Colors.white, size: 22),
+              IconButton(
+                key: const Key('dashboard-logout'),
+                tooltip: app.tr('Log out', 'تسجيل الخروج'),
+                onPressed: () => confirmLogout(context),
+                icon: const Icon(Icons.logout, color: Colors.white),
+              ),
               IconButton(
                 key: const Key('app-refresh'),
                 tooltip: app.tr('Refresh', 'تحديث'),
@@ -228,17 +346,35 @@ class HopeSummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final dark = hopeIsDark(context);
+    final card = dark ? Color.alphaBlend(color.withValues(alpha: 0.28), HopeColors.navyCard) : tint;
+    final fg = dark ? (Color.lerp(color, Colors.white, 0.42) ?? color) : color;
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: tint, borderRadius: BorderRadius.circular(18)),
+      decoration: BoxDecoration(
+        color: card,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: fg.withValues(alpha: 0.28)),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withValues(alpha: dark ? 0.28 : 0.08), blurRadius: 12, offset: const Offset(0, 4)),
+        ],
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: color),
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: hopeIsDark(context) ? HopeColors.navyField : Colors.white,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, color: hopeIsDark(context) ? Color.lerp(color, Colors.white, 0.35)! : color, size: 20),
+          ),
           const Spacer(),
-          Text(value, style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800, color: color, height: 1)),
+          Text(value, style: TextStyle(fontSize: 30, fontWeight: FontWeight.w800, color: fg, height: 1)),
           const SizedBox(height: 4),
-          Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 13)),
+          Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: fg, fontWeight: FontWeight.w700, fontSize: 13)),
         ],
       ),
     );
@@ -258,6 +394,48 @@ class HopeSectionPill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 10),
       decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(28)),
       child: Text(text, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
+    );
+  }
+}
+
+class HopeSiteChip extends StatelessWidget {
+  const HopeSiteChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    this.onSelected,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = hopeIsDark(context);
+    final background = selected ? (dark ? HopeColors.greenDark : HopeColors.blue) : (dark ? const Color(0xFF1E3A5F) : const Color(0xFFE7EEF6));
+    final foreground = selected ? Colors.white : (dark ? HopeColors.inkOnDark : HopeColors.ink);
+    return Material(
+      color: background,
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: onSelected,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 36, minWidth: 72),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: selected ? HopeColors.blue : const Color(0xFFC5D0E0)),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: foreground, fontWeight: FontWeight.w700, fontSize: 13, height: 1.2),
+          ),
+        ),
+      ),
     );
   }
 }

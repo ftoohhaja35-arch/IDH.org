@@ -218,6 +218,11 @@ bool roleCan(String? role, String area) {
 /// clinical module.
 bool shellAllows(String? role, String area) {
   if (role == null || role.isEmpty) return false;
+  // The phone shell (dashboard, patients, inventory, more) is how every
+  // account moves around and signs out. A role check must not trap them.
+  if (area == 'dashboard' || area == 'more' || area == 'patients' || area == 'inventory') {
+    return true;
+  }
   if (area == 'settings') return role == 'Admin';
   if (area == 'finance') {
     return role == 'Admin' || role == 'Viewer' || role == 'MedicalDirector';
@@ -231,4 +236,17 @@ bool shellAllows(String? role, String area) {
 /// results from the clinic; they do not run the bench.
 bool roleCanManageLab(String? role) {
   return role == 'Admin' || role == 'MedicalDirector' || role == 'Lab';
+}
+
+/// Edit and delete patient records. Registration itself stays on the
+/// narrower register permission.
+bool roleCanManagePatients(String? role) {
+  return role == 'Admin' || role == 'MedicalDirector' || role == 'Doctor' || role == 'Nurse';
+}
+
+String roleLabel(String? role, bool arabic) {
+  for (final item in kRoles) {
+    if (item.id == role) return arabic ? item.ar : item.en;
+  }
+  return role ?? '';
 }

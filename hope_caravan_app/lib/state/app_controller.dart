@@ -1,5 +1,5 @@
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart';
 
 import '../algorithms/outbreak_detector.dart';
 import '../algorithms/pharmacy_forecast.dart';
@@ -37,6 +37,7 @@ class AppController extends ChangeNotifier {
   AppUser? user;
   String workingSite = 'Tawila';
   bool arabic = true;
+  ThemeMode themeMode = ThemeMode.system;
   String section = 'dashboard';
   int settingsInitialTab = 0;
   String? openVisitId;
@@ -67,13 +68,10 @@ class AppController extends ChangeNotifier {
 
   bool get canManageLab => roleCanManageLab(user?.role) && settings.moduleEnabled('lab');
 
-  /// Patients tab: registration when the role can register, otherwise the
-  /// clinic queue, otherwise a read-only directory.
-  String get patientsTabSection {
-    if (can('register')) return 'register';
-    if (can('clinic')) return 'clinic';
-    return 'patients';
-  }
+  bool get canManagePatients => roleCanManagePatients(user?.role);
+
+  /// Patients tab always opens the register, with a switch into the clinic queue.
+  String get patientsTabSection => 'patients';
 
   /// Inventory tab: pharmacy when allowed, the lab bench for a lab technician,
   /// otherwise a read-only stock glance.
@@ -85,7 +83,7 @@ class AppController extends ChangeNotifier {
 
   int get shellTab {
     if (section == 'dashboard') return 0;
-    if (section == patientsTabSection) return 1;
+    if (section == 'patients' || section == 'register' || section == 'clinic') return 1;
     if (section == inventoryTabSection) return 2;
     return 3;
   }
@@ -117,6 +115,7 @@ class AppController extends ChangeNotifier {
     }
     lastSyncAt = parseTimestamp(await repo.meta('last_sync_at'));
     arabic = await sessionStore.readArabic();
+    themeMode = await sessionStore.readThemeMode();
     final saved = await sessionStore.read();
     if (saved != null) {
       final restored = await repo.userById(saved.userId);
@@ -186,11 +185,22 @@ class AppController extends ChangeNotifier {
     return true;
   }
 
+  /// Ends the signed-in session only. The SQLite register, sync queue and
+  /// backup files stay on the device.
   Future<void> logout() async {
     user = null;
     openVisitId = null;
     section = 'dashboard';
     await sessionStore.clear();
+    notifyListeners();
+    chrome.value++;
+  }
+
+  /// Light, dark, or the phone's system setting. Stored outside the session
+  /// so a sign-out or an app update does not reset it.
+  Future<void> setThemeMode(ThemeMode mode) async {
+    themeMode = mode;
+    await sessionStore.writeThemeMode(mode);
     notifyListeners();
     chrome.value++;
   }
@@ -542,6 +552,61 @@ class AppController extends ChangeNotifier {
     } on HopeFailure catch (error) {
       _setBanner('Could not register (${error.code}).', 'تعذر التسجيل (${error.code}).');
       return null;
+    }
+  }
+
+  String clinicalNotesFor(String patientId) {
+    final rows = visits.where((visit) => visit.patientId == patientId).toList()
+      ..sort((a, b) => (b.updatedAt ?? DateTime(2000)).compareTo(a.updatedAt ?? DateTime(2000)));
+    if (rows.isEmpty) return '';
+    return splitVitals(rows.first.notes).notes;
+  }
+
+  Future<bool> updatePatient(Map<String, Object?> form) async {
+    if (!canManagePatients) {
+      _setBanner('This role cannot edit patients.', 'هذا الدور لا يعدّل المرضى.');
+      return false;
+    }
+    try {
+      await repo.updatePatient(
+        id: '${form['id']}',
+        fullName: '${form['nameAr'] ?? ''}',
+        fullNameEn: '${form['nameEn'] ?? ''}',
+        gender: '${form['gender']}',
+        site: '${form['site'] ?? workingSite}',
+        age: asInt(form['age']),
+        ageMonths: asInt(form['ageMonths']),
+        phone: form['phone'] as String?,
+        photoUrl: form['photo'] as String?,
+        notes: form['notes'] as String?,
+      );
+      await reload();
+      _setBanner('Patient updated.', 'تم تحديث بيانات المريض.');
+      _scheduleSync();
+      return true;
+    } on HopeFailure catch (error) {
+      _setBanner('Could not update the patient (${error.code}).', 'تعذر تحديث المريض (${error.code}).');
+      return false;
+    }
+  }
+
+  Future<bool> deletePatient(String id) async {
+    if (!canManagePatients) {
+      _setBanner('This role cannot delete patients.', 'هذا الدور لا يحذف المرضى.');
+      return false;
+    }
+    try {
+      if (openVisitId != null && visitById(openVisitId!)?.patientId == id) {
+        openVisitId = null;
+      }
+      await repo.deletePatient(id);
+      await reload();
+      _setBanner('Patient removed.', 'تم حذف المريض.');
+      _scheduleSync();
+      return true;
+    } on HopeFailure catch (error) {
+      _setBanner('Could not delete the patient (${error.code}).', 'تعذر حذف المريض (${error.code}).');
+      return false;
     }
   }
 
@@ -962,6 +1027,50 @@ class AppController extends ChangeNotifier {
     } on HopeFailure catch (error) {
       _setBanner('Could not switch organization (${error.code}).', 'تعذر تبديل المنظمة (${error.code}).');
       return false;
+    }
+  }
+
+  Future<bool> deleteOrganization(String id) async {
+    if (user?.role != 'Admin') {
+      _setBanner('Only an admin can remove an organization.', 'حذف المنظمة للمدير فقط.');
+      return false;
+    }
+    try {
+      await repo.deleteOrganization(id);
+      final current = user;
+      if (current != null) user = await repo.userById(current.id);
+      await reload();
+      chrome.value++;
+      _scheduleSync();
+      _setBanner('Organization removed.', 'حُذفت المنظمة.');
+      return true;
+    } on HopeFailure catch (error) {
+      final protected = error.code == 'protected';
+      _setBanner(
+        protected ? 'The built-in HOPE organization cannot be deleted.' : 'Could not delete the organization (${error.code}).',
+        protected ? 'لا يمكن حذف منظمة الأمل المدمجة.' : 'تعذر حذف المنظمة (${error.code}).',
+      );
+      return false;
+    }
+  }
+
+  Future<Map<String, Object?>> exportBackup() => repo.exportBackup();
+
+  Future<int> mergeBackup(Map<String, Object?> backup) async {
+    if (user?.role != 'Admin') {
+      _setBanner('Only an admin can restore a backup.', 'استعادة النسخة للمدير فقط.');
+      return 0;
+    }
+    try {
+      final applied = await repo.mergeBackup(backup);
+      await reload();
+      chrome.value++;
+      _scheduleSync();
+      _setBanner('Backup merged. $applied record(s) updated.', 'دُمجت النسخة. تم تحديث $applied سجل.');
+      return applied;
+    } on HopeFailure catch (error) {
+      _setBanner('Could not restore the backup (${error.code}).', 'تعذر استعادة النسخة (${error.code}).');
+      return 0;
     }
   }
 

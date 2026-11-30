@@ -365,6 +365,9 @@ class SyncService {
         lastError = error.toString();
         continue;
       }
+      // Merge by id. An empty server list, a partial page, or a row the
+      // server has never seen must not delete anything on the device.
+      // Unsynced local edits are kept even when the server copy is newer.
       for (final remote in remoteRows) {
         final id = remote['id']?.toString() ?? '';
         if (id.isEmpty) {

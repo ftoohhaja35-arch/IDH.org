@@ -46,7 +46,7 @@ class DashboardScreen extends StatelessWidget {
           child: HopeRefresh(
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.all(16),
+              padding: kHopeScreenPadding,
               children: [
                 const HopeSectionPill(text: 'Dashboard  |  لوحة التحكم'),
                 const SizedBox(height: 12),
@@ -74,10 +74,11 @@ class DashboardScreen extends StatelessWidget {
                   child: Row(
                     children: [
                       for (final site in app.operationalSites) ...[
-                        ChoiceChip(
-                          label: Text(sitePillLabel(site.id, site.en, site.ar, app.arabic)),
+                        HopeSiteChip(
+                          key: Key('site-chip-${site.id}'),
+                          label: sitePillLabel(site.id, site.en, site.ar, app.arabic),
                           selected: app.workingSite == site.id,
-                          onSelected: app.canSwitchSite ? (_) => app.setSite(site.id) : null,
+                          onSelected: app.canSwitchSite ? () => app.setSite(site.id) : null,
                         ),
                         const SizedBox(width: 8),
                       ],
@@ -91,7 +92,7 @@ class DashboardScreen extends StatelessWidget {
                   physics: const NeverScrollableScrollPhysics(),
                   mainAxisSpacing: 12,
                   crossAxisSpacing: 12,
-                  childAspectRatio: 1.35,
+                  childAspectRatio: 1.15,
                   children: [
                     HopeSummaryCard(
                       label: app.tr("Patients today / مرضى اليوم", 'مرضى اليوم'),
@@ -201,6 +202,7 @@ class DashboardScreen extends StatelessWidget {
                 if (critical.isEmpty && outbreaks.isEmpty && stock.isEmpty) Text(app.tr('No active alerts.', 'لا توجد تنبيهات نشطة.')),
                 for (final visit in critical)
                   _alert(
+                    context,
                     color: HopeColors.red,
                     title: '${app.patientById(visit.patientId)?.displayName(app.arabic) ?? visit.patientId} · ${app.tr('Emergency', 'طارئ')}',
                     body: app.triageFor(visit).reasonsEn.isEmpty
@@ -210,12 +212,14 @@ class DashboardScreen extends StatelessWidget {
                   ),
                 for (final alert in outbreaks)
                   _alert(
+                    context,
                     color: alert.severity == 'spike' ? HopeColors.red : HopeColors.yellow,
                     title: app.tr('Outbreak signal · ${alert.diagnosisKey}', 'مؤشر وباء · ${alert.diagnosisKey}'),
                     body: app.arabic ? alert.messageAr : alert.messageEn,
                   ),
                 for (final item in stock.take(6))
                   _alert(
+                    context,
                     color: item.stockout || item.expired ? HopeColors.red : HopeColors.yellow,
                     title: app.tr(item.drugName, drugLabel(item.drugName, true)),
                     body: _stockText(app, item),
@@ -285,11 +289,11 @@ class DashboardScreen extends StatelessWidget {
     );
   }
 
-  Widget _alert({required Color color, required String title, required String body, VoidCallback? onTap}) {
+  Widget _alert(BuildContext context, {required Color color, required String title, required String body, VoidCallback? onTap}) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: Colors.white,
+        color: hopeSurface(context),
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
@@ -297,7 +301,7 @@ class DashboardScreen extends StatelessWidget {
           child: Container(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: HopeColors.line),
+              border: Border.all(color: hopeLine(context)),
             ),
             child: Row(
               children: [
@@ -310,7 +314,7 @@ class DashboardScreen extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
-                        if (body.isNotEmpty) Text(body, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: HopeColors.muted)),
+                        if (body.isNotEmpty) Text(body, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: hopeMuted(context))),
                       ],
                     ),
                   ),

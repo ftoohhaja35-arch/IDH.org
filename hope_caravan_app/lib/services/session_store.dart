@@ -1,6 +1,23 @@
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+ThemeMode themeModeFromStorage(String? raw) {
+  return switch (raw) {
+    'light' => ThemeMode.light,
+    'dark' => ThemeMode.dark,
+    _ => ThemeMode.system,
+  };
+}
+
+String themeModeToStorage(ThemeMode mode) {
+  return switch (mode) {
+    ThemeMode.light => 'light',
+    ThemeMode.dark => 'dark',
+    ThemeMode.system => 'system',
+  };
+}
 
 class SessionData {
   const SessionData({
@@ -36,6 +53,7 @@ class SessionData {
 class SessionStore {
   static const _sessionKey = 'hope_session_v1';
   static const _langKey = 'hope_arabic';
+  static const _themeKey = 'hope_theme_mode';
   static const duration = Duration(hours: 16);
 
   Future<SessionData?> read() async {
@@ -62,9 +80,20 @@ class SessionStore {
     await prefs.setBool(_langKey, session.arabic);
   }
 
+  /// Drops the signed-in session only. Language and theme stay on the device.
   Future<void> clear() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_sessionKey);
+  }
+
+  Future<ThemeMode> readThemeMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    return themeModeFromStorage(prefs.getString(_themeKey));
+  }
+
+  Future<void> writeThemeMode(ThemeMode mode) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_themeKey, themeModeToStorage(mode));
   }
 
   Future<bool> readArabic() async {

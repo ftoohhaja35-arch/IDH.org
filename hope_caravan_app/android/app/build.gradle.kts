@@ -89,6 +89,12 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            excludes += listOf(
+                "**/armeabi-v7a/**",
+                "**/x86/**",
+                "**/x86_64/**",
+                "**/armeabi/**",
+            )
         }
     }
 
@@ -115,6 +121,9 @@ android {
 
     buildTypes {
         release {
+            ndk {
+                abiFilters += listOf("arm64-v8a")
+            }
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {

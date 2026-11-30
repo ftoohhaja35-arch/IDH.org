@@ -1,13 +1,26 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import 'hope_store.dart';
 import 'sql_script.dart';
 import 'sqlite_migration.dart';
 
+/// Stable file name. v1.2.1 stored this under sqflite's databases directory.
+/// v1.2.2 keeps that file and also opens it from the app documents directory
+/// so an update does not start a second, empty database.
+const kHopeDatabaseFileName = 'hope_hcs.db';
+
 /// On-device SQLite database for Android, iOS and desktop.
 class SqliteStore implements HopeStore {
+  SqliteStore({this.pathOverride});
+
+  /// Test hook. Production leaves this null and uses [locateHopeDatabase].
+  final String? pathOverride;
+
   Database? _db;
 
   Future<Database> get database async {
@@ -16,14 +29,16 @@ class SqliteStore implements HopeStore {
     throw StateError('SQLite store used before init()');
   }
 
+  String? get openedPath => _db?.path;
+
   @override
   Future<void> init() async {
     if (_db != null) return;
-    final dir = await getDatabasesPath();
-    final path = p.join(dir, 'hope_hcs.db');
+    final path = pathOverride ?? await resolveHopeDatabasePath();
     _db = await openDatabase(
       path,
       version: 3,
+      singleInstance: pathOverride == null,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
@@ -47,7 +62,15 @@ class SqliteStore implements HopeStore {
           await applySqliteV3Upgrade(db);
         }
       },
+      // A newer file opened by an older build must keep every row.
+      onDowngrade: (db, oldVersion, newVersion) async {},
     );
+  }
+
+  Future<void> close() async {
+    final db = _db;
+    _db = null;
+    if (db != null) await db.close();
   }
 
   @override
@@ -78,5 +101,42 @@ class SqliteStore implements HopeStore {
       throw StateError('Unknown table $table');
     }
     await db.delete(table, where: 'id = ?', whereArgs: [id]);
+  }
+}
+
+/// Documents-directory path, adopting the v1.2.1 databases-folder file when
+/// that is the one that already holds the register.
+Future<String> resolveHopeDatabasePath() async {
+  final docs = await getApplicationDocumentsDirectory();
+  final legacy = Directory(await getDatabasesPath());
+  return locateHopeDatabase(documentsDir: docs, legacyDir: legacy);
+}
+
+/// Picks the database file and copies a legacy file forward. Never deletes
+/// the legacy file, so a failed copy can be retried.
+Future<String> locateHopeDatabase({
+  required Directory documentsDir,
+  required Directory legacyDir,
+}) async {
+  await documentsDir.create(recursive: true);
+  final stable = File(p.join(documentsDir.path, kHopeDatabaseFileName));
+  if (await stable.exists() && await stable.length() > 0) return stable.path;
+  final legacy = File(p.join(legacyDir.path, kHopeDatabaseFileName));
+  if (await legacy.exists() && await legacy.length() > 0) {
+    await copySqliteFile(legacy, stable);
+    return stable.path;
+  }
+  return stable.path;
+}
+
+/// Copies a SQLite file and its WAL/SHM sidecars. The source is left in place.
+Future<void> copySqliteFile(File source, File target) async {
+  await target.parent.create(recursive: true);
+  await source.copy(target.path);
+  for (final suffix in const ['-wal', '-shm']) {
+    final side = File('${source.path}$suffix');
+    if (await side.exists()) {
+      await side.copy('${target.path}$suffix');
+    }
   }
 }

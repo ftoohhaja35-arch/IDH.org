@@ -3,13 +3,12 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 
-import '../services/pdf_report.dart';
 import '../state/app_controller.dart';
 import '../widgets/hope_chrome.dart';
 import '../widgets/hope_widgets.dart';
+import 'patient_actions.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -57,10 +56,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
     return ModuleFrame(
       titleEn: 'Patient Registration',
       titleAr: 'تسجيل مريض',
-      onBack: () => app.openSection('dashboard'),
+      onBack: () => app.openSection('patients'),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
+        padding: kHopeScreenPadding,
         children: [
           if ((app.bannerEn ?? '').isNotEmpty) HopeBanner(text: bannerText(app), onClose: app.clearBanner),
           DashedPhotoBox(
@@ -190,10 +189,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
           ),
           if (_query.trim().isNotEmpty)
             ...found.take(8).map(
-                  (patient) => ListTile(
-                    title: Text(patient.displayName(app.arabic)),
-                    subtitle: Text('${patient.id} · ${patient.ageLabel(app.arabic)}'),
-                    onTap: () => _showCard(context, app, patient.id),
+                  (patient) => Card(
+                    child: Column(
+                      children: [
+                        ListTile(
+                          title: Text(patient.displayName(app.arabic)),
+                          subtitle: Text('${patient.id} · ${patient.ageLabel(app.arabic)}'),
+                          onTap: () => showPatientQr(context, patient),
+                        ),
+                        PatientCardActions(patient: patient),
+                      ],
+                    ),
                   ),
                 ),
         ],
@@ -239,7 +245,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
       return;
     }
     if (showCard && _savedId != null && !_dirty) {
-      await _showCard(context, app, _savedId!);
+      final existing = app.patientById(_savedId!);
+      if (existing != null) await showPatientQr(context, existing);
       return;
     }
     final age = int.tryParse(_age.text.trim());
@@ -274,7 +281,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
       _savedId = patient.id;
       _dirty = false;
       if (showCard) {
-        await _showCard(context, app, patient.id);
+        final saved = app.patientById(patient.id);
+        if (saved != null && mounted) await showPatientQr(context, saved);
       } else {
         showHopeMessage(context, app.tr('Patient ${patient.id} registered.', 'تم تسجيل المريض ${patient.id}.'));
       }
@@ -292,56 +300,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
       _spo2.clear();
       setState(() => _photo = null);
     }
-  }
-
-  Future<void> _showCard(BuildContext context, AppController app, String id) async {
-    final patient = app.patientById(id);
-    if (patient == null) return;
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        content: SizedBox(
-          width: 520,
-          child: PatientQrCard(
-            name: patient.fullName,
-            nameEn: patient.fullNameEn,
-            id: patient.id,
-            meta: '${patient.ageLabel(app.arabic)} · ${patient.gender ?? ''} · ${patient.location ?? ''}',
-            payload: patient.qrCode,
-            logoBytes: app.customLogoBytes,
-            accent: app.brandPrimary,
-            orgName: app.brandName,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              final logo = app.reportLogoBytes;
-              if (logo == null) return;
-              final org = app.brandingOrganization;
-              final bytes = await buildPatientCardPdf(
-                logoBytes: logo,
-                data: PatientCardData(
-                  id: patient.id,
-                  name: patient.fullName,
-                  nameEn: patient.fullNameEn,
-                  ageLabel: patient.ageLabel(false),
-                  gender: patient.gender ?? '',
-                  site: patient.location ?? '',
-                  qrPayload: patient.qrCode,
-                  orgName: org.name(false),
-                  primaryHex: org.primaryColor,
-                  showHopeCobrand: org.showHopeCobrand,
-                ),
-              );
-              await Printing.layoutPdf(onLayout: (_) async => bytes, name: '${patient.id}.pdf');
-            },
-            child: Text(app.tr('Print card', 'طباعة الكرت')),
-          ),
-          FilledButton(onPressed: () => Navigator.pop(context), child: Text(app.tr('Close', 'إغلاق'))),
-        ],
-      ),
-    );
   }
 
   Future<void> _pick(ImageSource source) async {
